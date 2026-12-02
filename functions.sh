@@ -26,6 +26,106 @@ if [[ "$(uname -s)/$(uname -m)" == Darwin/x86_64 ]]; then
 fi
 
 # -----------------------------------------------
+# Install missing Oh My Zsh without discarding an incomplete user directory.
+# Stage/validate the clone first, retain custom content, and keep the original
+# directory as a sibling backup. A subshell scopes cleanup traps to this call.
+# -----------------------------------------------
+func_ensure_oh_my_zsh() (
+    # These variables stay in this subshell even while a signal trap unwinds
+    # the function; function-local variables may be gone before EXIT runs.
+    omz_dir="${1:-$HOME/.oh-my-zsh}"
+    staging= backup= parent= activated=0
+    omz_dir=${omz_dir%/}
+    if [[ -z "$omz_dir" || "$omz_dir" == . || "$omz_dir" == .. ]]; then
+        echo "Invalid Oh My Zsh destination: $omz_dir" >&2
+        return 1
+    fi
+
+    if [[ -f "$omz_dir/oh-my-zsh.sh" ]]; then
+        echo "Oh My Zsh already installed."
+        return 0
+    fi
+    if [[ -L "$omz_dir" || ( -e "$omz_dir" && ! -d "$omz_dir" ) ]]; then
+        echo "Cannot repair an incomplete Oh My Zsh symlink or non-directory: $omz_dir. Preserving it." >&2
+        return 1
+    fi
+    parent=$(dirname -- "$omz_dir") || return 1
+    staging=$(mktemp -d "$parent/.synobrew-omz.XXXXXX") || return 1
+    _func_omz_cleanup() {
+        local exit_status=$?
+        trap - EXIT INT TERM HUP
+        if [[ "$activated" == 0 && -n "$backup" && -d "$backup/.oh-my-zsh" ]]; then
+            if [[ ! -e "$omz_dir" && ! -L "$omz_dir" ]] &&
+               mv -- "$backup/.oh-my-zsh" "$omz_dir"; then
+                rmdir -- "$backup" 2>/dev/null || true
+                echo "The original directory was restored." >&2
+            else
+                echo "Original files remain at $backup/.oh-my-zsh; the destination was not overwritten." >&2
+            fi
+        fi
+        rm -rf -- "$staging"
+        exit "$exit_status"
+    }
+    trap _func_omz_cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM HUP
+
+    echo "Installing Oh My Zsh (non-interactive, staged clone)..."
+    if ! git clone --depth=1 -- https://github.com/ohmyzsh/ohmyzsh.git "$staging/.oh-my-zsh"; then
+        echo "Oh My Zsh clone failed; the existing directory was not changed." >&2
+        return 1
+    fi
+    if [[ ! -f "$staging/.oh-my-zsh/oh-my-zsh.sh" ]]; then
+        echo "Oh My Zsh clone has no oh-my-zsh.sh; the existing directory was not changed." >&2
+        return 1
+    fi
+    # A concurrent installer may have completed while Git was running.
+    if [[ -f "$omz_dir/oh-my-zsh.sh" ]]; then
+        echo "Oh My Zsh is now installed; preserving the existing directory."
+        return 0
+    fi
+    if [[ -L "$omz_dir" || ( -e "$omz_dir" && ! -d "$omz_dir" ) ]]; then
+        echo "Oh My Zsh destination changed during cloning; preserving it." >&2
+        return 1
+    fi
+
+    if [[ -e "$omz_dir/custom" || -L "$omz_dir/custom" ]]; then
+        if [[ ! -d "$omz_dir/custom" && ! -L "$omz_dir/custom" ]]; then
+            echo "Oh My Zsh custom path is not a directory or symlink; preserving the original installation." >&2
+            return 1
+        fi
+        # Only remove the disposable clone's custom directory. Copy the user's
+        # directory as a unit so symlinks (including custom itself) stay intact.
+        if ! rm -rf -- "$staging/.oh-my-zsh/custom" ||
+           ! cp -a -- "$omz_dir/custom" "$staging/.oh-my-zsh/custom"; then
+            echo "Could not preserve Oh My Zsh custom content; the existing directory was not changed." >&2
+            return 1
+        fi
+    fi
+    if [[ -d "$omz_dir" ]]; then
+        backup=$(mktemp -d "$parent/.oh-my-zsh-backup.$(date +%Y%m%d-%H%M%S).XXXXXX") || return 1
+        if ! mv -- "$omz_dir" "$backup/.oh-my-zsh"; then
+            rmdir -- "$backup" 2>/dev/null || true
+            echo "Could not back up Oh My Zsh; the existing directory was not replaced." >&2
+            return 1
+        fi
+    fi
+    if [[ -e "$omz_dir" || -L "$omz_dir" ]]; then
+        echo "Oh My Zsh destination reappeared before activation; preserving both copies." >&2
+        return 1
+    fi
+    if ! mv -- "$staging/.oh-my-zsh" "$omz_dir"; then
+        echo "Could not activate Oh My Zsh." >&2
+        return 1
+    fi
+    activated=1
+    if [[ -n "$backup" ]]; then
+        echo "Previous Oh My Zsh directory preserved at $backup/.oh-my-zsh"
+    fi
+    echo "Oh My Zsh installed; existing custom functions, plugins and themes retained."
+)
+
+# -----------------------------------------------
 # Function: func_sed
 # Description: Performs a sed operation in a portable way.
 # Arguments:

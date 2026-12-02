@@ -254,6 +254,8 @@ Advanced mode configures zsh as the interactive shell experience after the insta
 
 Oh My Zsh is installed non-interactively by cloning the upstream repository. The installer disables Oh My Zsh update prompts during setup and ensures the expected source line is present in `~/.zshrc`.
 
+A working installation is reused without cloning again. If `~/.oh-my-zsh` exists but its main script is missing, the Synology installer validates a fresh clone first, copies the existing `custom` directory (including custom functions, plugins, themes and symlinks), and preserves the entire previous directory in a sibling `.oh-my-zsh-backup.TIMESTAMP.XXXXXX/.oh-my-zsh` backup. Files outside `custom` remain in that backup rather than being merged into the new framework. Clone/copy failures leave the original directory in place; activation failure attempts to restore it. An incomplete symlinked installation is preserved and requires manual review.
+
 ### ⚡ Powerlevel10k
 
 Powerlevel10k is cloned into the Oh My Zsh custom theme directory when enabled in `config.yaml`. The installer also places the theme selection before the Oh My Zsh source line so the prompt loads correctly.
