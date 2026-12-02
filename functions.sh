@@ -13,6 +13,8 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     exit 1
 fi
 
+SYNOBREW_PROFILE_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
 # Legacy functions share the same install policy on Intel macOS, including when
 # sourced by another script. Resolve this file rather than the caller's cwd.
 if [[ "$(uname -s)/$(uname -m)" == Darwin/x86_64 ]]; then
@@ -797,24 +799,20 @@ install_brew_and_packages() {
         fi
     fi
 
-    # Create or update the appropriate profile file with Homebrew paths
-    if [[ -f "$PROFILE_TEMPLATE" ]]; then
-        echo "Creating profile file from template..."
-        profile_filled=$(<"$PROFILE_TEMPLATE")
-        profile_filled="${profile_filled//\$HOMEBREW_PATH/$HOMEBREW_PATH}"
-        if [[ $DARWIN -eq 0 ]]; then
-            echo "$profile_filled" > ~/.profile
-            echo "Updated ~/.profile with Homebrew paths."
-            source ~/.profile 2>/dev/null || true
-        elif [[ $DARWIN -eq 1 ]]; then
-            echo "$profile_filled" > ~/.zprofile
-            echo "Updated ~/.zprofile with Homebrew paths."
-            source ~/.zprofile
-        fi
+    # Keep user settings outside managed blocks. Do not source the existing
+    # profile here: it can contain arbitrary commands or an unconditional exec.
+    local profile_path
+    if [[ $DARWIN -eq 0 ]]; then
+        profile_path="$HOME/.profile"
     else
-        echo "Profile template '$PROFILE_TEMPLATE' not found."
+        profile_path="$HOME/.zprofile"
+    fi
+    if ! /bin/bash "$SYNOBREW_PROFILE_ROOT/update-brew-profile.sh" \
+        "$profile_path" "$PROFILE_TEMPLATE" "$HOMEBREW_PATH"; then
         return 1
     fi
+    # Activate the trusted template for the running installer, not user code.
+    source "$PROFILE_TEMPLATE" || return 1
 # ------------------------------------------------------------
 # Minimal mode: suppress zsh first-run wizard without adding
 # opinionated configuration.
