@@ -4,7 +4,7 @@ if [ -z "$HOMEBREW_PATH" ]; then
 fi
 
 
-PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/syno/sbin:/usr/syno/bin:/usr/local/sbin:/usr/local/bin
+# Preserve the inherited PATH; prepend available Homebrew directories below.
 # Directories to add to PATH
 directories=(
   "$HOMEBREW_PATH/opt/glibc/sbin"
@@ -66,6 +66,8 @@ if [[ -x $(command -v perl) && $(perl -Mlocal::lib -e '1' 2>/dev/null) ]]; then
     eval "$(perl -I$HOME/perl5/lib/perl5 -Mlocal::lib=$HOME/perl5 2>/dev/null)"
 fi
 
+# >>> Synology-Homebrew profile shell handoff >>>
 if [[ $- == *i* ]] && [[ -x $HOMEBREW_PATH/bin/zsh ]]; then
     exec $HOMEBREW_PATH/bin/zsh
 fi
+# <<< Synology-Homebrew profile shell handoff <<<
