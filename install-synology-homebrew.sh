@@ -684,16 +684,7 @@ if [[ "$SYNOBREW_INTEL" != 1 ]]; then
 # We use git clone (idempotent) to avoid OMZ installer prompting/updating.
 # -----------------------------------------------------------------------------
 if [[ "$INSTALL_MODE" == "advanced" && "$YAML_READY" -eq 1 ]]; then
-  OMZ_DIR="$HOME/.oh-my-zsh"
-  OMZ_SH="$OMZ_DIR/oh-my-zsh.sh"
-
-  if [[ ! -f "$OMZ_SH" ]]; then
-    echo "Installing Oh My Zsh (non-interactive, git clone)..."
-    rm -rf "$OMZ_DIR" 2>/dev/null || true
-    git clone --depth=1 https://github.com/ohmyzsh/ohmyzsh.git "$OMZ_DIR"
-  else
-    echo "Oh My Zsh already installed."
-  fi
+  func_ensure_oh_my_zsh || exit 1
 
   # Ensure ~/.zshrc exists
   [[ -f "$HOME/.zshrc" ]] || touch "$HOME/.zshrc"
