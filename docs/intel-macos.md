@@ -33,9 +33,14 @@ Choose one of the interactive modes:
 ## Intel Mac binary-only setup
 
 Intel package installation uses `install-macos-binaries.py`. The interactive
-installer authenticates with sudo where needed, reuses Python 3.12+ or installs
-the SHA-256-verified Python 3.13.17 package and configures its HTTPS certificates.
-It adds the Homebrew environment line to `~/.zprofile` if missing.
+installer uses standard macOS `sudo` when it needs to install Homebrew or Python.
+Advanced setup can also prompt when fixing zsh completion permissions. macOS can
+reuse a recent `sudo` approval. The background package worker runs as your
+regular user.
+
+The installer reuses Python 3.12+ or installs the SHA-256-verified Python
+3.13.17 package and configures its HTTPS certificates. It adds the Homebrew
+environment line to `~/.zprofile` if missing.
 
 From the checkout on Intel macOS:
 
