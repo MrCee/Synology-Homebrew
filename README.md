@@ -99,7 +99,13 @@ git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
 ~/Synology-Homebrew/install-synology-homebrew.sh
 ```
 
-The installer prompts for your password when it needs `sudo`. Choose `1` (**Minimal Install**) for Basic mode. When setup finishes, check Homebrew in the NAS shell.
+The installer prompts for your password when it needs `sudo`. Choose `1` (**Minimal Install**) for Basic mode.
+
+<a name="synology-installation-order"></a>
+
+The installer prepares `/home`, sets up Homebrew and `yq`, installs the baseline packages, and runs `brew upgrade`. Homebrew or `yq` setup failures stop the installer. Individual package failures appear in the output.
+
+When setup finishes, check Homebrew in the NAS shell.
 
 ```bash
 brew --version
@@ -107,21 +113,6 @@ brew config
 ```
 
 To make Homebrew available automatically after a restart, follow the [optional DSM Boot-up task instructions](#synology-boot-up-task).
-
-### Synology Installation Order
-
-You do not need Homebrew or `yq` installed before running the Synology installer.
-
-1. Check that [Git is available on the NAS](#3-check-git).
-2. Prepare the Synology `/home` layout and reuse or install Linuxbrew.
-3. Initialise Homebrew and install `yq`, using a verified standalone binary if needed.
-4. Attempt all baseline packages and run `brew upgrade` for installed formulas.
-5. In Advanced mode, validate `config.yaml` and apply its packages, plugins, aliases and shell setup.
-6. Clean up and start an interactive zsh login shell.
-
-Basic mode ignores the YAML profile. Homebrew/bootstrap errors stop setup; other
-package failures are reported, so reaching the end does not guarantee every
-package installed successfully.
 
 ### Update an Existing Checkout
 
