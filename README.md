@@ -264,24 +264,24 @@ bash repair-dsm-homebrew.sh --apply
 brew config
 ```
 
-This command supports existing x86_64/ARM64 DSM installations in the original
-`/home/linuxbrew/.linuxbrew` layout backed by `/var/services/homes`. It can restore a
-missing `/home` bind mount only when the target is empty, recreate the `ldd --version`
-compatibility wrapper using DSM's actual system glibc, and repair missing or recognized
-legacy OS metadata. The wrapper provides version detection only, not full `ldd`
-dependency inspection. Working native files are preserved; unknown conflicts stop the
-repair before any changes. A different homes location can be supplied with
-`--home-source /absolute/path`.
+The command reports the detected CPU architecture and accepts x86_64 (Intel or AMD)
+and ARM64 DSM. It requires an existing `/home/linuxbrew/.linuxbrew` installation backed
+by `/var/services/homes`. It can restore a missing `/home` bind mount after verifying
+the target is empty, recreate the `ldd --version` wrapper using DSM's actual system glibc,
+and repair missing or recognized legacy OS metadata. The wrapper handles only the
+version query. Working native files are preserved and unknown conflicts stop the repair
+before any changes. Use `--home-source /absolute/path` for a different homes location.
 
-Apply requests sudo only when needed. Changed compatibility files are backed up under
-the data-volume Homebrew prefix at `var/homebrew/dsm-repair-backups/TIMESTAMP_PID/`.
+Apply requests sudo only when needed. Changed compatibility files are backed up in a
+private root-owned directory at `/var/lib/synology-homebrew/TIMESTAMP_PID/`.
 The command prints its backup path and a restore command:
 
 ```bash
-bash repair-dsm-homebrew.sh --restore /absolute/path/to/backup
+bash repair-dsm-homebrew.sh --restore /var/lib/synology-homebrew/TIMESTAMP_PID
 ```
 
-Restore verifies the backup and refuses to overwrite files changed after the repair.
+Restore accepts completed backups from this directory, verifies the backup and refuses
+to overwrite files changed after the repair.
 It restores compatibility files only and leaves an established `/home` mount in place.
 A failed apply attempts to roll back this run's file and mount changes. Do not run the
 repair concurrently with other Homebrew or configuration operations.

@@ -3,6 +3,7 @@
 # source files are changed. Run with bash; --check is the default.
 set -euo pipefail
 export LC_ALL=C
+umask 077
 mode=check
 home_source=/var/services/homes
 prefix=/home/linuxbrew/.linuxbrew
@@ -20,12 +21,17 @@ modes=(755 644)
 changes=(0 0)
 reasons=('' '')
 originals=('' '')
-backup_base=
+published=('' '')
+staged=
+backup_root=/var
+backup_parent=$backup_root/lib
+backup_base=$backup_parent/synology-homebrew
 mount_needed=0
 conflicts=0
 as_root() { "${roots[@]}" "$@"; }
 say() { printf '%s\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+home_mount_record() { awk '$2=="/home" {print; exit}' /proc/mounts; }
 usage() {
     cat <<'HELP'
 Usage: bash repair-dsm-homebrew.sh [--check|--apply|--restore BACKUP] [--home-source PATH]
@@ -38,32 +44,120 @@ Scope: existing x86_64/ARM64 Synology DSM installation at /home/linuxbrew/.linux
 No downloads, package changes, shell edits, recursive ownership fixes, scheduler edits,
 or edits to Homebrew itself. Unknown conflicts stop all repairs before any changes.
 Apply/restore use sudo for necessary system writes, or accept an explicit root run.
-Stop other Homebrew operations before applying. Backups stay in the existing Homebrew
-prefix under var/homebrew/dsm-repair-backups/. Each changed run prints its backup path.
+Stop other Homebrew operations before applying. Private backups are stored under
+/var/lib/synology-homebrew/. Each changed run prints its backup path.
 Restore reverts compatibility files only, not /home mounts; it refuses changed files.
 HELP
 }
+trusted_storage_path() {
+    local path=$1 kind=$2 type details owner access links raw_mode
+    case "$kind" in
+        ancestor|private) type=0040000 ;;
+        manifest|original) type=0100000 ;;
+    esac
+    details=$(as_root stat -c '%u:%a:%h:%f' -- "$path" 2>/dev/null) || return 1
+    [[ $details =~ ^([0-9]+):([0-7]+):([0-9]+):([[:xdigit:]]+)$ ]] || return 1
+    owner=${BASH_REMATCH[1]} access=${BASH_REMATCH[2]} links=${BASH_REMATCH[3]} raw_mode=${BASH_REMATCH[4]}
+    (( (16#$raw_mode & 0170000) == type )) || return 1
+    case "$kind" in
+        ancestor) [[ $owner == 0 ]] && (( (8#$access & 022) == 0 )) ;;
+        private) [[ $owner == 0 && $access == 700 ]] ;;
+        manifest) [[ $owner == 0 && $links == 1 ]] && (( (8#$access & 022) == 0 )) ;;
+        # Originals keep their original ownership and mode inside the private directory.
+        original) [[ $links == 1 ]] ;;
+    esac
+}
+check_backup_base() {
+    local path
+    for path in / "$backup_root" "$backup_parent"; do
+        trusted_storage_path "$path" ancestor || die "Untrusted repair backup parent: $path"
+    done
+    if [[ $mode == apply ]] && ! as_root test -e "$backup_base" && ! as_root test -L "$backup_base"; then
+        # A concurrent first run may create the same directory before this mkdir.
+        as_root mkdir -m 700 -- "$backup_base" || trusted_storage_path "$backup_base" private || die "Cannot create repair backup storage: $backup_base"
+    fi
+    trusted_storage_path "$backup_base" private || die "Repair backup storage must be a private root-owned directory: $backup_base"
+}
+trusted_restore_backup() {
+    local name item i path
+    check_backup_base
+    name=${restore_dir#"$backup_base/"}
+    [[ $name =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}[+-][0-9]{4}_[0-9]+$ ]] || die "Restore requires a backup created under $backup_base."
+    trusted_storage_path "$restore_dir" private || die "Restore requires a private root-owned backup directory: $restore_dir"
+    for item in COMPLETE FORMAT source; do
+        trusted_storage_path "$restore_dir/$item" manifest || die "Backup is incomplete or contains untrusted metadata: $item"
+    done
+    for i in 0 1; do
+        path=$restore_dir/$i.changed
+        if ! as_root test -e "$path" && ! as_root test -L "$path"; then continue; fi
+        for item in changed after after.state; do
+            trusted_storage_path "$restore_dir/$i.$item" manifest || die "Untrusted repair backup entry: $i.$item"
+        done
+        path=$restore_dir/$i.was-missing
+        if as_root test -e "$path" || as_root test -L "$path"; then
+            trusted_storage_path "$path" manifest || die "Untrusted repair backup entry: $i.was-missing"
+        else
+            trusted_storage_path "$restore_dir/$i.before.cksum" manifest || die "Untrusted repair backup entry: $i.before.cksum"
+            trusted_storage_path "$restore_dir/$i.before" original || die "Untrusted repair backup entry: $i.before"
+        fi
+    done
+}
 fingerprint() {
+    local metadata checksum
     if [[ -L $1 ]]; then printf 'symlink:%s\n' "$(readlink "$1")"
-    elif [[ -f $1 ]]; then cksum < "$1"
+    elif [[ -f $1 ]]; then
+        metadata=$(stat -c '%d:%i:%u:%g:%a:%h' -- "$1") || return 1
+        checksum=$(cksum < "$1") || return 1
+        printf '%s %s\n' "$metadata" "$checksum"
     elif [[ -e $1 ]]; then printf 'other\n'
     else printf 'missing\n'; fi
 }
+check_original() {
+    local i=$1 target=$2 current
+    if ! current=$(fingerprint "$target") || [[ $current != "${originals[$i]}" ]]; then
+        die "Target changed before writing: $target"
+    fi
+}
+publish_staged() {
+    local i=$1 target=$2 expected
+    expected=$(fingerprint "$staged")
+    check_original "$i" "$target"
+    as_root mv -f -- "$staged" "$target"
+    published[$i]=$expected
+    staged=
+}
 rollback() {
-    local i target staged failed=0
+    local i target current rollback_staged failed=0
     say 'Rolling back compatibility file changes.' >&2
-    for i in 0 1; do
-        [[ ${changes[$i]} == 1 ]] || continue
+    for i in 1 0; do
+        [[ -n ${published[$i]} ]] || continue
         target=${files[$i]}
-        if [[ -f $work/$i.was-missing ]]; then
-            as_root rm -f -- "$target" || failed=1
-        elif [[ -f $work/$i.before ]]; then
-            staged="${target}.dsm-repair-rollback.$$"
-            as_root cp -p -- "$work/$i.before" "$staged" && as_root mv -f -- "$staged" "$target" || failed=1
+        rollback_staged=
+        if [[ ! -f $work/$i.was-missing ]]; then
+            rollback_staged="${target}.dsm-repair-rollback.$$"
+            if ! as_root cp -p -- "$work/$i.before" "$rollback_staged"; then
+                as_root rm -f -- "$rollback_staged"
+                failed=1
+                continue
+            fi
         fi
+        if ! current=$(fingerprint "$target") || [[ $current != "${published[$i]}" ]]; then
+            say "Target changed after writing; rollback left it alone: $target" >&2
+            failed=1
+        elif [[ -z $rollback_staged ]]; then
+            as_root rm -f -- "$target" || failed=1
+        elif as_root mv -f -- "$rollback_staged" "$target"; then
+            rollback_staged=
+        else
+            failed=1
+        fi
+        [[ -z $rollback_staged ]] || as_root rm -f -- "$rollback_staged" || failed=1
     done
     if [[ $mounted == 1 ]]; then
-        if as_root umount /home; then
+        if [[ ! /home -ef $home_source ]]; then
+            say '/home changed after mounting; rollback left it alone.' >&2
+            failed=1
+        elif as_root umount /home; then
             [[ $home_created == 0 ]] || as_root rmdir /home || failed=1
         else
             say "Could not undo this run's mount (it may be busy); /home was left mounted." >&2
@@ -84,6 +178,9 @@ finish() {
             work=
         fi
         [[ -z $backup ]] || say "Backup/recovery directory: $backup" >&2
+    fi
+    if [[ -n $staged ]] && ! as_root rm -f -- "$staged"; then
+        say "Could not remove staging file: $staged" >&2
     fi
     [[ -z $lock ]] || as_root rmdir -- "$lock" 2>/dev/null
     [[ -z $work ]] || rm -rf -- "$work"
@@ -108,7 +205,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-for utility in uname readlink awk grep find wc head cksum cat; do
+for utility in uname readlink awk grep find wc head stat cksum cat; do
     command -v "$utility" >/dev/null 2>&1 || die "Required existing system utility is unavailable: $utility"
 done
 if [[ $mode != check ]]; then
@@ -117,20 +214,25 @@ if [[ $mode != check ]]; then
     done
 fi
 [[ $(uname -s) == Linux ]] || die 'This tool is for Synology DSM, not this operating system.'
-case $(uname -m) in x86_64|aarch64|arm64) ;; *) die 'Only x86_64 and ARM64 DSM are in scope.' ;; esac
+architecture=$(uname -m) || die 'Could not detect the CPU architecture.'
+case $architecture in
+    x86_64|aarch64|arm64) ;;
+    *) die "Unsupported CPU architecture: $architecture. This repair supports x86_64 and ARM64 DSM." ;;
+esac
 [[ -f /etc.defaults/VERSION && -d /usr/syno ]] || die 'Synology DSM markers not found.'
+say "Detected DSM CPU architecture: $architecture"
 [[ $home_source == /* && -d $home_source ]] || die 'Homes source must be an existing absolute directory.'
 home_source=$(readlink -f "$home_source")
 case "$home_source" in *[$'\t\n ']*|/|/home|/home/*) die 'Ambiguous homes source; refusing automatic mount repair.' ;; esac
 source_prefix=$home_source/linuxbrew/.linuxbrew
 [[ -x $source_prefix/bin/brew && -d $source_prefix/Homebrew/Library/Homebrew ]] || die "No existing original-layout Homebrew found at $source_prefix. Nothing changed."
-backup_base=$source_prefix/var/homebrew/dsm-repair-backups
 if [[ $mode != check && $EUID != 0 ]]; then roots=(sudo); fi
 
 if [[ $mode == restore ]]; then
     [[ $restore_dir == /* ]] || die 'Backup path must be absolute.'
     [[ $EUID == 0 ]] || sudo -v
-    as_root test -f "$restore_dir/COMPLETE" || die 'Not a completed backup from this tool.'
+    trusted_restore_backup
+    [[ $(as_root cat "$restore_dir/COMPLETE") == 'Complete' ]] || die 'Not a completed backup from this tool.'
     [[ $(as_root cat "$restore_dir/FORMAT") == 'dsm-homebrew-repair-v1' ]] || die 'Unknown backup format.'
     [[ $(as_root cat "$restore_dir/source") == "$home_source" ]] || die 'Backup belongs to another homes source.'
     work=$(mktemp -d "${TMPDIR:-/tmp}/dsm-homebrew-restore.XXXXXXXX")
@@ -139,7 +241,11 @@ if [[ $mode == restore ]]; then
             changes[$i]=1
             target=${files[$i]}
             [[ -f $target && ! -L $target ]] || die "Current target missing or symlinked: $target"
-            as_root cmp -s -- "$target" "$restore_dir/$i.after" || die "Target changed after repair: $target. Nothing restored."
+            originals[$i]=$(fingerprint "$target")
+            expected_state=$(as_root cat "$restore_dir/$i.after.state") || die "Backup is missing verification state: $i.after.state"
+            if [[ ${originals[$i]} != "$expected_state" ]] || ! as_root cmp -s -- "$target" "$restore_dir/$i.after"; then
+                die "Target changed after repair: $target. Nothing restored."
+            fi
             as_root cp -p -- "$target" "$work/$i.before"
             if as_root test -f "$restore_dir/$i.was-missing"; then
                 : > "$work/$i.restore-missing"
@@ -157,11 +263,13 @@ if [[ $mode == restore ]]; then
         [[ ${changes[$i]} == 1 ]] || continue
         target=${files[$i]}
         if [[ -f $work/$i.restore-missing ]]; then
+            check_original "$i" "$target"
             as_root rm -- "$target"
+            published[$i]=missing
         else
             staged="${target}.dsm-repair-restore.$$"
             as_root cp -p -- "$restore_dir/$i.before" "$staged"
-            as_root mv -f -- "$staged" "$target"
+            publish_staged "$i" "$target"
         fi
     done
     complete=1
@@ -177,12 +285,15 @@ elif [[ -L /home ]]; then
     say 'CONFLICT  /home is a symlink to a different or unavailable location.'; conflicts=$((conflicts+1))
 elif [[ -e /home && ! -d /home ]]; then
     say 'CONFLICT  /home is not a directory.'; conflicts=$((conflicts+1))
-elif awk '$2=="/home" {found=1} END {exit !found}' /proc/mounts; then
-    say 'CONFLICT  /home is mounted from a different source; it will not be replaced.'; conflicts=$((conflicts+1))
-elif [[ -d /home ]] && [[ -n $(find /home -mindepth 1 -maxdepth 1 -print -quit) ]]; then
-    say 'CONFLICT  /home contains files; a bind mount would hide them.'; conflicts=$((conflicts+1))
 else
-    mount_needed=1; say "REPAIR  Bind mount $home_source at /home (only an empty/missing target)."
+    home_mount=$(home_mount_record) || die 'Cannot read the system mount table.'
+    [[ -z $home_mount ]] || die '/home is mounted from a different source; it will not be replaced.'
+    if [[ -d /home ]]; then
+        home_entry=$(find /home -mindepth 1 -maxdepth 1 -print -quit) || die 'Cannot verify that /home is empty; mount refused.'
+        [[ -z $home_entry ]] || die '/home contains files; a bind mount would hide them.'
+    fi
+    mount_needed=1
+    say "REPAIR  Bind mount $home_source at /home (only an empty/missing target)."
 fi
 
 libc=
@@ -282,11 +393,11 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dsm-homebrew-repair.XXXXXXXX")
 printf '%s\n' "$ldd_expected" > "$work/0.after"
 printf '%s\n' "$os_expected" > "$work/1.after"
 bash -n "$work/0.after" || die 'Generated wrapper failed syntax validation.'
-as_root mkdir -p -- "$backup_base"
+check_backup_base
 as_root mkdir -- "$backup_base/.repair-lock" 2>/dev/null || die 'Another repair/restore lock exists.'
 lock=$backup_base/.repair-lock
 backup=$backup_base/$(date '+%Y-%m-%d_%H-%M-%S%z')_$$
-as_root install -d -m 700 -- "$backup"
+as_root mkdir -m 700 -- "$backup"
 printf 'dsm-homebrew-repair-v1\n' > "$work/FORMAT"
 printf '%s\n' "$home_source" > "$work/source"
 printf 'mount_needed=%s\n' "$mount_needed" > "$work/mount-info"
@@ -309,7 +420,10 @@ done
 committing=1
 if [[ $mount_needed == 1 ]]; then
     if [[ ! -e /home && ! -L /home ]]; then as_root mkdir -m 755 /home; home_created=1; fi
-    [[ -d /home && ! -L /home && -z $(find /home -mindepth 1 -maxdepth 1 -print -quit) ]] || die '/home changed since assessment; mount refused.'
+    home_mount=$(home_mount_record) || die 'Cannot recheck the system mount table; mount refused.'
+    [[ -d /home && ! -L /home && -z $home_mount ]] || die '/home changed since assessment; mount refused.'
+    home_entry=$(as_root find /home -mindepth 1 -maxdepth 1 -print -quit) || die 'Cannot recheck that /home is empty; mount refused.'
+    [[ -z $home_entry ]] || die '/home changed since assessment; mount refused.'
     as_root mount -o bind "$home_source" /home
     mounted=1
     [[ /home -ef $home_source ]] || die 'Mount did not expose the expected homes directory.'
@@ -317,10 +431,11 @@ fi
 for i in 0 1; do
     [[ ${changes[$i]} == 1 ]] || continue
     target=${files[$i]}
-    [[ $(fingerprint "$target") == "${originals[$i]}" ]] || die "Target changed before writing: $target"
     staged="${target}.dsm-repair.$$"
     as_root install -o 0 -g 0 -m "${modes[$i]}" -- "$work/$i.after" "$staged"
-    as_root mv -f -- "$staged" "$target"
+    publish_staged "$i" "$target"
+    printf '%s\n' "${published[$i]}" > "$work/$i.after.state"
+    as_root cp -- "$work/$i.after.state" "$backup/"
     say "REPAIRED  $target (${reasons[$i]})"
 done
 output=$(/usr/bin/ldd --version 2>&1)
