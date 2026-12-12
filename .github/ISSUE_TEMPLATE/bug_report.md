@@ -1,31 +1,28 @@
 ---
-name: 🐛 Bug Report
-about: Something's broken? Let’s fix it!
+name: Bug report
+about: Report an installer, repair, configuration, or uninstall problem
 title: "[Bug]: "
 labels: bug
 assignees: ''
 ---
 
-## 🐞 What Happened?
+<!-- Report suspected vulnerabilities privately using https://github.com/MrCee/Synology-Homebrew/security/advisories and select Report a vulnerability. -->
 
-<!-- A clear and concise description of the issue -->
+## What happened?
 
-## 📋 Steps to Reproduce
+<!-- Describe the expected behavior and what happened instead. -->
 
-1. SSH into Synology
-2. Run this command: `...`
-3. See this output: `...`
+## Steps to reproduce
 
-## 💻 System Info
+<!-- Include the commands you ran and the selected installer mode, if applicable. -->
 
-- DSM Version:
-- macOS Version (if applicable):
-- Homebrew Version (`brew --version`):
+## Environment
 
-## 📸 Screenshots / Logs
+- Synology model and DSM version, or Mac model and macOS version
+- CPU architecture (`uname -m`)
+- Repository revision (`git rev-parse --short HEAD`), if using a clone
+- Homebrew version (`brew --version`), if available
 
-Paste logs or screenshots here, or attach files.
+## Logs or screenshots
 
----
-
-🧠 Pro Tip: Make sure you've run the latest installer version.
+<!-- Include the relevant error and surrounding output. Redact credentials, tokens, and private details before posting. -->

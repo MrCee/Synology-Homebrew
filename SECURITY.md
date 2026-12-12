@@ -1,54 +1,13 @@
-# 🔐 Security Policy
+# Security policy
 
-This project is committed to safe, auditable, and transparent scripting practices.
+## Report a vulnerability privately
 
----
+Open the repository’s [GitHub Security Advisories](https://github.com/MrCee/Synology-Homebrew/security/advisories) and select **Report a vulnerability**. Share vulnerability details and any proposed fix in the private advisory until disclosure is coordinated.
 
-## 📆 Supported Platforms
+Include the affected script and repository revision, your DSM or macOS version, CPU architecture, and the behavior and impact you observed. Redact passwords, tokens, private keys, and other sensitive data from logs or attachments. You can follow up in the same private advisory.
 
-| Platform        | Supported? |
-|-----------------|------------|
-| Synology DSM 7.2+ | ✅ Yes    |
-| macOS 13+         | ✅ Yes    |
-| Older DSM/macOS   | ❌ No     |
+Use [GitHub Issues](https://github.com/MrCee/Synology-Homebrew/issues) for ordinary bugs, questions, and feature requests.
 
----
+## Platform scope
 
-## 🛑 Reporting Vulnerabilities
-
-If you discover a security issue:
-
-1. **Do not open a public GitHub issue.**
-2. Please email us directly at:  
-   📧 email tba. (march 2025)
-
-Include:
-- A description of the vulnerability
-- Steps to reproduce
-- Any suggested fixes (if known)
-
----
-
-## 🔍 What This Project Does *Not* Do
-
-- ❌ Does not fetch or run scripts from unknown domains
-- ❌ Does not log credentials or shell history
-- ❌ Does not alter Synology core packages
-
-All changes are transparent and reversible.
-
----
-
-## 🧯 Response SLAs
-
-| Severity     | Response Time |
-|--------------|---------------|
-| Critical     | ⏱️ 48 hours    |
-| Moderate     | 📅 5 days      |
-| Low / Informational | 🕐 As available |
-
----
-
-Thank you for helping make Synology-Homebrew safe for everyone.
-Security is a shared responsibility 🔐💙
-
+The recommended Synology platform is DSM 7.2 or newer. DSM 7.1 is allowed on a best-effort basis. The [README](README.md) covers supported Synology architectures. The [macOS guide](docs/intel-macos.md) explains Apple Silicon support and the best-effort Intel setup.

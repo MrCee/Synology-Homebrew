@@ -1,42 +1,16 @@
-# 📦 Pull Request
+## Summary
 
-Thanks for contributing to **Synology-Homebrew**! Please fill out this checklist:
+<!-- Explain the problem, what changed, and any effect on existing installs or user configuration. Link a related public issue if there is one. -->
+<!-- Coordinate suspected vulnerabilities and patches privately at https://github.com/MrCee/Synology-Homebrew/security/advisories. -->
 
----
+## Testing
 
-## ✅ What does this PR do?
+<!-- Include the commands and results, relevant installer mode, OS version, CPU architecture, and any gaps in test coverage. -->
 
-- [ ] Adds/updates a package
-- [ ] Adds new aliases or plugins
-- [ ] Improves script logic
-- [ ] Fixes a bug
-- [ ] Other (explain below)
+- [ ] Relevant automated tests run
+- [ ] Changed Bash scripts checked with `bash -n`, if applicable
+- [ ] Changed installer or configuration path tested on the relevant platform, if applicable
 
-**Description:**
-<!-- Short summary of your changes -->
+## Logs or screenshots
 
----
-
-## 🧪 Testing
-
-- [ ] Tested on DSM 7.2+ via SSH
-- [ ] Tested on macOS (Intel or Apple Silicon)
-- [ ] Confirmed config.yaml changes work as expected
-
-**Steps tested:**
-\`\`\`bash
-# Example:
-./install-synology-homebrew.sh
-\`\`\`
-
----
-
-## 📸 Screenshots (if UI-related)
-
-Attach screenshots or terminal output.
-
----
-
-## 🙏 Thanks!
-
-Every PR improves the ecosystem. You're awesome!
+<!-- Attach relevant examples with credentials, tokens, and private details removed. -->
