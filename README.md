@@ -246,6 +246,59 @@ fi
 
 This task does not start Homebrew as a service. It only restores the expected `/home` mount and permissions so shells can find `/home/linuxbrew/.linuxbrew` after a reboot.
 
+### Repair an existing DSM installation
+
+If a previously working installation loses its `/home` mount or DSM compatibility files,
+use the standalone repair command rather than rerunning the full installer:
+
+```bash
+bash repair-dsm-homebrew.sh --check
+```
+
+The default check makes no changes and does not request sudo. Exit status `0` means no
+repair is needed, `2` means recognized repairs are proposed, and `1` means an error or
+conflict. Review the plan, then apply it and verify Homebrew as your normal user:
+
+```bash
+bash repair-dsm-homebrew.sh --apply
+brew config
+```
+
+The command reports the detected CPU architecture and accepts x86_64 (Intel or AMD)
+and ARM64 DSM. It requires an existing `/home/linuxbrew/.linuxbrew` installation backed
+by `/var/services/homes`. It can restore a missing `/home` bind mount after verifying
+the target is empty, recreate the `ldd --version` wrapper using DSM's actual system glibc,
+and repair missing or recognized legacy OS metadata. The wrapper handles only the
+version query. Working native files are preserved and unknown conflicts stop the repair
+before any changes. Use `--home-source /absolute/path` for a different homes location.
+
+Apply requests sudo only when needed. Changed compatibility files are backed up in a
+private root-owned directory at `/var/lib/synology-homebrew/TIMESTAMP_PID/`.
+The command prints its backup path and a restore command:
+
+```bash
+bash repair-dsm-homebrew.sh --restore /var/lib/synology-homebrew/TIMESTAMP_PID
+```
+
+Restore accepts completed backups from this directory, verifies the backup and refuses
+to overwrite files changed after the repair.
+It restores compatibility files only and leaves an established `/home` mount in place.
+A failed apply attempts to roll back this run's file and mount changes. Do not run the
+repair concurrently with other Homebrew or configuration operations.
+
+The repair does not install or upgrade packages, edit shell configuration or Homebrew
+source, change directory ownership recursively, or add scheduled tasks. Existing manual
+Homebrew probe patches are left alone; restoring the expected wrapper makes those local
+patches unnecessary after a later upstream update replaces them. The documented boot
+task above still only prepares `/home`; check compatibility files again after DSM updates.
+This is an existing-install recovery command, not a fresh-install bootstrap.
+
+Isolated regression tests can be run without changing system files or performing mounts:
+
+```bash
+python3 -m unittest discover -s tests -p 'test_dsm_homebrew_repair.py' -v
+```
+
 ### 🐚 zsh
 
 Advanced mode configures zsh as the interactive shell experience after the installer finishes. On Synology, Homebrew's zsh is symlinked at `/bin/zsh` and the final installer step hands the session to zsh.
