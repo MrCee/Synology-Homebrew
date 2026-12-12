@@ -3,9 +3,11 @@
 Run with: python3 -m unittest discover -s tests
 """
 
+import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -170,6 +172,135 @@ func_persist_macos_brew_env
         calls, _ = self.run_bootstrap("Linux", "x86_64", packages_ready=True)
         self.assertIn("install --quiet yq", calls)
         self.assertIn("upgrade --quiet", calls)
+
+
+class MinimalPruneTests(unittest.TestCase):
+    def run_prune(
+        self, darwin, leaves, *, answer="y\n", info_status=0, incomplete=False, duplicate=False,
+        leaves_status=0, updated_python="python@3.15", updated_leaves=None, recheck_status=0,
+    ):
+        if darwin:
+            baseline = "yq git ruby python3 coreutils findutils gnu-sed grep gawk zsh"
+        else:
+            baseline = "yq binutils glibc gcc git ruby python3 zsh"
+        aliases = {"python3": "python@3.15", "gcc": "gcc@16"}
+        formulae = [{"full_name": aliases.get(name, name)} for name in baseline.split()]
+        updated_formulae = [
+            {"full_name": updated_python if name == "python3" else aliases.get(name, name)}
+            for name in baseline.split()
+        ]
+        if incomplete:
+            formulae.pop()
+        if duplicate:
+            formulae[-1] = formulae[0]
+
+        script = r'''source "$1/functions.sh"
+DARWIN=$TEST_DARWIN
+brew() {
+    case "$1" in
+        info)
+            [[ "$2" == --json=v2 && "$3" == --formula ]] || return 1
+            shift 3
+            [[ "$*" == "$TEST_BASELINE" ]] || return 1
+            if [[ -f $TEST_INVENTORY_READ ]]; then
+                printf '%s\n' "$TEST_UPDATED_INFO"
+                return 0
+            fi
+            printf '%s\n' "$TEST_INFO"
+            return "$TEST_INFO_STATUS"
+            ;;
+        leaves)
+            if [[ -f $TEST_INVENTORY_READ ]]; then
+                printf '%s\n' "$TEST_UPDATED_LEAVES"
+                return "$TEST_RECHECK_STATUS"
+            fi
+            : > "$TEST_INVENTORY_READ"
+            printf '%s\n' "$TEST_LEAVES"
+            return "$TEST_LEAVES_STATUS"
+            ;;
+        uninstall)
+            [[ ${HOMEBREW_NO_AUTOREMOVE:-0} == 1 ]] || return 1
+            printf '%s\n' "$*" >> "$TEST_LOG"
+            ;;
+        *) return 1 ;;
+    esac
+}
+yq() {
+    "$TEST_PYTHON" -c 'import json, sys
+for formula in json.load(sys.stdin)["formulae"]:
+    if isinstance(formula.get("full_name"), str):
+        print(formula["full_name"])'
+}
+func_prune_minimal_extras
+'''
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "brew-calls"
+            environment = dict(
+                os.environ, HOME=temporary, TEST_DARWIN=str(int(darwin)), TEST_BASELINE=baseline,
+                TEST_INFO=json.dumps({"formulae": formulae}), TEST_INFO_STATUS=str(info_status),
+                TEST_LEAVES="\n".join(leaves), TEST_LEAVES_STATUS=str(leaves_status),
+                TEST_UPDATED_INFO=json.dumps({"formulae": updated_formulae}),
+                TEST_UPDATED_LEAVES="\n".join(leaves if updated_leaves is None else updated_leaves),
+                TEST_INVENTORY_READ=str(Path(temporary) / "inventory-read"), TEST_RECHECK_STATUS=str(recheck_status),
+                TEST_LOG=str(log), TEST_PYTHON=sys.executable,
+            )
+            environment.pop("HOMEBREW_NO_AUTOREMOVE", None)
+            result = subprocess.run(
+                ["/bin/bash", "-c", script, "test", str(REPO)],
+                env=environment, input=answer, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return log.read_text().splitlines() if log.exists() else [], result
+
+    def test_versioned_baseline_formulas_are_not_prune_candidates(self):
+        calls, result = self.run_prune(False, ["python@3.15", "gcc@16", "zsh"])
+        self.assertEqual(calls, [])
+        self.assertIn("No additional leaf formulas", result.stdout)
+        self.assertNotIn("Skipping prune", result.stderr)
+
+    def test_confirmed_prune_removes_only_genuine_extras_on_both_platforms(self):
+        for darwin in (False, True):
+            with self.subTest(darwin=darwin):
+                calls, result = self.run_prune(
+                    darwin, ["git", "jq", "python@3.15", "user/tap/python@3.15", "zsh"], answer="YeS\n",
+                )
+                self.assertEqual(calls, [
+                    "uninstall --quiet --formula -- jq", "uninstall --quiet --formula -- user/tap/python@3.15",
+                ])
+                self.assertIn("Found 2 additional formulas", result.stdout)
+
+    def test_confirmed_prune_rechecks_aliases_and_removes_only_still_eligible_original_extras(self):
+        calls, result = self.run_prune(
+            False, ["jq", "python@3.15", "python@3.16", "tree"], updated_python="python@3.16",
+            updated_leaves=["jq", "python@3.15", "python@3.16", "wget"],
+        )
+        self.assertIn("  - python@3.16", result.stdout)
+        self.assertIn("Skipping python@3.16", result.stdout)
+        self.assertIn("Skipping tree", result.stdout)
+        self.assertEqual(calls, ["uninstall --quiet --formula -- jq"])
+
+    def test_confirmation_with_failed_recheck_removes_nothing(self):
+        calls, result = self.run_prune(False, ["jq"], recheck_status=1)
+        self.assertIn("Found 1 additional formulas", result.stdout)
+        self.assertIn("Could not recheck", result.stderr)
+        self.assertEqual(calls, [])
+
+    def test_declined_or_unverified_prune_removes_nothing(self):
+        for answer in ("n\n", "yesterday\n", "yes please\n"):
+            with self.subTest(answer=answer):
+                calls, result = self.run_prune(False, ["jq"], answer=answer)
+                self.assertEqual(calls, [])
+                self.assertIn("Keeping existing formulas", result.stdout)
+        cases = [("info error", {"info_status": 1}), ("missing metadata", {"incomplete": True}),
+                 ("duplicate metadata", {"duplicate": True}),
+                 ("leaf error", {"leaves_status": 1}), ("malformed leaves", {})]
+        for failure, options in cases:
+            with self.subTest(failure=failure):
+                leaves = ["jq", "not a formula"] if failure == "malformed leaves" else ["jq"]
+                calls, result = self.run_prune(False, leaves, **options)
+                self.assertEqual(calls, [])
+                self.assertIn("Skipping prune", result.stderr)
+                self.assertNotIn("Found", result.stdout)
 
 
 if __name__ == "__main__":

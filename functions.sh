@@ -628,6 +628,75 @@ get_minimal_baseline() {
   fi
 }
 
+get_minimal_extra_formulas() {
+    local info canonical leaves formula protected extras count=0 seen=$'\n'
+    local formula_name='^([[:alnum:]][[:alnum:]_.-]*/[[:alnum:]][[:alnum:]_.-]*/)?[[:alnum:]][[:alnum:]@+_.-]*$'
+    local -a baseline=()
+    IFS=' ' read -r -a baseline <<< "$(get_minimal_baseline)"
+    # Keep a separately installed macOS zsh, as earlier Basic installs did.
+    if [[ $DARWIN -eq 1 ]]; then baseline+=(zsh); fi
+
+    # Homebrew resolves requests such as python3 to a versioned formula.
+    # brew leaves emits each installed formula's full name, including its tap.
+    info=$(brew info --json=v2 --formula "${baseline[@]}") || return 1
+    canonical=$(yq -p=json -e -r '.formulae[].full_name | select(tag == "!!str")' <<< "$info") || return 1
+    protected=$'\n'
+    for formula in "${baseline[@]}"; do protected+="$formula"$'\n'; done
+    while IFS= read -r formula; do
+        [[ $formula =~ $formula_name && $seen != *$'\n'"$formula"$'\n'* ]] || return 1
+        seen+="$formula"$'\n'
+        protected+="$formula"$'\n'
+        (( count += 1 ))
+    done <<< "$canonical"
+    [[ $count -eq ${#baseline[@]} ]] || return 1
+
+    leaves=$(brew leaves) || return 1
+    [[ -n $leaves ]] || return 0
+    extras=
+    while IFS= read -r formula; do
+        [[ $formula =~ $formula_name ]] || return 1
+        if [[ $protected != *$'\n'"$formula"$'\n'* ]]; then extras+="$formula"$'\n'; fi
+    done <<< "$leaves"
+    printf '%s' "$extras"
+}
+
+func_prune_minimal_extras() {
+    local extra_formulas confirmed_extras package reply=
+    local -a extras=()
+    echo 'Minimal mode: checking for formulas beyond the baseline…'
+    if ! extra_formulas=$(get_minimal_extra_formulas); then
+        echo 'Could not verify the Homebrew baseline and extra formulas. Skipping prune.' >&2
+        return 0
+    fi
+    if [[ -z $extra_formulas ]]; then
+        echo 'No additional leaf formulas found.'
+        return 0
+    fi
+    while IFS= read -r package; do extras+=("$package"); done <<< "$extra_formulas"
+    echo "Found ${#extras[@]} additional formulas beyond minimal baseline:"
+    printf '  - %s\n' "${extras[@]}"
+
+    IFS= read -r -p 'Prune these back to minimal now? [y/N]: ' reply || reply=
+    case "$reply" in
+        [Yy]|[Yy][Ee][Ss])
+            if ! confirmed_extras=$(get_minimal_extra_formulas); then
+                echo 'Could not recheck the Homebrew baseline and extra formulas. Skipping prune.' >&2
+                return 0
+            fi
+            confirmed_extras=$'\n'"$confirmed_extras"$'\n'
+            for package in "${extras[@]}"; do
+                if [[ $confirmed_extras != *$'\n'"$package"$'\n'* ]]; then
+                    echo "Skipping $package because it no longer qualifies for removal."
+                    continue
+                fi
+                echo "🔄 Uninstalling: $package"
+                HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --quiet --formula -- "$package" || echo "⚠️ Could not uninstall $package"
+            done
+            ;;
+        *) echo 'Keeping existing formulas (no prune).' ;;
+    esac
+}
+
 
 
 # -----------------------------------------------
