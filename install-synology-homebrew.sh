@@ -384,43 +384,7 @@ echo "-----------------------------------------------------------------"
 
 # -------------------- MINIMAL prune prompt (leaf-only, safe) --------------------
 if [[ "$INSTALL_MODE" == "minimal" ]]; then
-  echo "Minimal mode: baseline installed. Checking for extras beyond minimal…"
-
-  if [[ $DARWIN -eq 0 ]]; then
-    MIN_BASELINE=(binutils glibc gcc git ruby python3 zsh yq)
-  else
-    MIN_BASELINE=(git yq ruby python3 coreutils findutils gnu-sed grep gawk zsh)
-  fi
-
-  EXPLICITLY_INSTALLED=()
-  while IFS= read -r line; do
-    EXPLICITLY_INSTALLED+=("$line")
-  done < <(brew leaves 2>/dev/null || true)
-
-  EXTRAS=()
-  for p in "${EXPLICITLY_INSTALLED[@]}"; do
-    if ! printf '%s\n' "${MIN_BASELINE[@]}" | grep -Fxq "$p"; then
-      EXTRAS+=("$p")
-    fi
-  done
-
-  if (( ${#EXTRAS[@]} > 0 )); then
-    echo "Found ${#EXTRAS[@]} additional formulas beyond minimal baseline:"
-    printf '  - %s\n' "${EXTRAS[@]}"
-
-    read -r -p "Prune these back to minimal now? [y/N]: " REPLY
-    case "$REPLY" in
-      [Yy]*)
-        for pkg in "${EXTRAS[@]}"; do
-          echo "🔄 Uninstalling: $pkg"
-          brew uninstall --quiet "$pkg" || echo "⚠️ Could not uninstall $pkg"
-        done
-        ;;
-      *) echo "Keeping existing formulas (no prune).";;
-    esac
-  else
-    echo "Already at minimal baseline. ✅"
-  fi
+  func_prune_minimal_extras
 fi
 # -------------------- end MINIMAL prune prompt --------------------
 
