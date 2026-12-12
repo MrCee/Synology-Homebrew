@@ -1,6 +1,6 @@
 # Synology-Homebrew
 
-[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/MrCee/Synology-Homebrew/pulls)
 [![Last Commit](https://img.shields.io/github/last-commit/MrCee/Synology-Homebrew)](https://github.com/MrCee/Synology-Homebrew/commits)
 [![Platform](https://img.shields.io/badge/Platform-DSM%207.2%2B%20%7C%20macOS-1C1C1C)](https://www.synology.com/en-global/dsm)
@@ -553,16 +553,16 @@ This project is maintained as a practical utility repo. Changes should keep the 
 
 ---
 
-## License
+## Contributors
 
-This project is licensed under the [MIT License](./LICENSE).
+<a href="https://github.com/metaclam">
+  <img src="https://avatars.githubusercontent.com/u/40186215?v=4" width="40" height="40" alt="metaclam on GitHub">
+</a>
+
+Thanks to **metaclam** for contributing the [DSM Homebrew repair](https://github.com/MrCee/Synology-Homebrew/pull/42). Much appreciated.
 
 ---
 
 ## Support
 
-<p align="left">
-  <a href="https://www.buymeacoffee.com/MrCee" target="_blank" rel="noopener">
-    <img src="https://cdn.buymeacoffee.com/buttons/v2/default-violet.png" width="200" alt="Buy Me A Coffee">
-  </a>
-</p>
+[Buy me a coffee](https://www.buymeacoffee.com/MrCee)
