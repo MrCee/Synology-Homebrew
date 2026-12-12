@@ -90,11 +90,60 @@ For Mac requirements, Intel support and background package installation, see the
 
 ## 🚀 Install
 
+### Fresh Synology NAS
+
+#### 1. Enable user homes in DSM
+
+Sign in to DSM with an account in the `administrators` group. Open **Control Panel → User & Group → Advanced → User Home**, tick **Enable user home service**, choose the volume for the `homes` shared folder if DSM offers a choice, and click **Apply**.
+
+#### 2. Enable SSH and connect
+
+In DSM, open **Control Panel → Terminal & SNMP → Terminal**, tick **Enable SSH service**, and click **Apply**. From a terminal on your computer, connect using your usual DSM administrator account. Replace `your-dsm-user` and `your-nas-address` with your username and NAS hostname or IP address.
+
+```bash
+ssh your-dsm-user@your-nas-address
+```
+
+If you set a different SSH port in DSM, use `ssh -p PORT your-dsm-user@your-nas-address` with that port number. Run the remaining commands in the NAS SSH session.
+
+<a name="fresh-synology-nas-install-git-first"></a>
+
+#### 3. Check Git
+
+```bash
+git --version
+```
+
+If Git is missing, run the [Synology-Git bootstrap command](https://github.com/MrCee/Synology-Git#readme) and check Git again. Enter your DSM administrator password if `sudo` prompts for it.
+
+```bash
+curl -sSL https://raw.githubusercontent.com/MrCee/Synology-Git/refs/heads/main/install-synology-git.sh | bash
+git --version
+```
+
+You can also install Git through DSM Package Center or [SynoCommunity](https://synocommunity.com/). Continue once `git --version` prints a version number.
+
+#### 4. Clone and run the Basic installer
+
+```bash
+git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
+~/Synology-Homebrew/install-synology-homebrew.sh
+```
+
+The installer prompts for your password when it needs `sudo`. Choose `1` (**Minimal Install**) for Basic mode. When setup finishes, check Homebrew in the NAS shell.
+
+```bash
+brew --version
+brew config
+```
+
+To make Homebrew available automatically after a restart, follow the [optional DSM Boot-up task instructions](#synology-boot-up-task).
+
 ### Synology Installation Order
 
 You do not need Homebrew or `yq` installed before running the Synology installer.
 
-1. Ensure Git is available on the NAS (see the fresh-NAS instructions below).
+1. Check that [Git is available on the NAS](#3-check-git).
 2. Prepare the Synology `/home` layout and reuse or install Linuxbrew.
 3. Initialise Homebrew and install `yq`, using a verified standalone binary if needed.
 4. Install the baseline tools, reporting package failures while attempting the remaining items.
@@ -118,34 +167,11 @@ bash ./install-synology-homebrew.sh
 
 If Git reports local changes or divergent history, keep those changes and resolve that message before retrying the update. Do not reset your checkout or replace a customised `config.yaml` just to update the installer.
 
-### Fresh Synology NAS: install Git first
-
-This project is normally installed with `git clone`. On a new DSM system, Git may not be installed yet.
-
-Use this sequence on a fresh Synology NAS:
-
-| Stage | Action |
-| --- | --- |
-| Stage 0 | Get Git working through DSM Package Center, SynoCommunity, or the companion [`MrCee/Synology-Git`](https://github.com/MrCee/Synology-Git) bootstrap helper. |
-| Stage 1 | Clone this Synology-Homebrew repository. |
-| Stage 2 | Run the Homebrew/Linuxbrew installer from the cloned repository. |
-
-The Homebrew installer can check for Git after it starts and can try to install it through SynoCommunity. That helps during the installer run, but the normal public install path uses `git clone`, so Git must exist before this repository can be downloaded.
-
-Some DSM systems may have `wget`, `curl`, Python, or direct ZIP download options available, and portable/static Git binaries may be theoretically possible. Those are not the supported default path because Synology DSM varies by CPU architecture, DSM version, libc/toolchain expectations, package availability, TLS/certificate behaviour, and permissions. Prefer Synology-native Git installation paths: DSM Package Center, SynoCommunity, or [`Synology-Git`](https://github.com/MrCee/Synology-Git).
-
 ### Basic
 
 Basic mode installs Homebrew plus the platform baseline packages. It ignores optional packages and plugins in `config.yaml`.
 
-Fresh Synology note: if `git clone` is not available, complete Stage 0 above first.
-
-```zsh
-git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
-~/Synology-Homebrew/install-synology-homebrew.sh
-```
-
-Choose `1` when prompted.
+Follow the [fresh NAS steps](#fresh-synology-nas) to install in Basic mode.
 
 Baseline packages:
 
@@ -159,7 +185,7 @@ At the end of Basic mode, the installer can optionally prune extra explicitly in
 
 Advanced mode follows the installation order above, then validates and applies `config.yaml`. YAML validation runs after Homebrew and `yq` setup; it does not require a preinstalled `yq` or a separate Ruby/Psych validation step.
 
-Fresh Synology note: if `git clone` is not available, complete Stage 0 above first.
+On a fresh NAS, complete [steps 1–3](#fresh-synology-nas) before running the Advanced commands.
 
 ```zsh
 git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
@@ -206,6 +232,8 @@ On macOS, the standard Homebrew locations are used:
 ```
 
 The installer writes the appropriate Homebrew shell environment into the platform profile file so `brew` is available in future shells.
+
+<a name="synology-boot-up-task"></a>
 
 ### 🔁 Synology Reboot Startup
 
@@ -482,7 +510,7 @@ Update the checkout and rerun the installer. If `yq` bootstrap fails, inspect th
 
 ### `git clone` Is Not Available
 
-On a fresh Synology DSM system, `git clone` may fail because Git is not installed yet. Install Git first through DSM Package Center, SynoCommunity, or the companion [`MrCee/Synology-Git`](https://github.com/MrCee/Synology-Git) helper, then rerun the Synology-Homebrew clone command.
+On a fresh Synology DSM system, `git clone` may fail because Git is not installed yet. [Check and install Git](#3-check-git), then rerun the Synology-Homebrew clone command.
 
 This is a Stage 0 bootstrap step. Synology-Homebrew is the Stage 1 Homebrew/Linuxbrew environment installer and should be cloned after Git is working.
 
@@ -559,7 +587,7 @@ This project is maintained as a practical utility repo. Changes should keep the 
   <img src="https://avatars.githubusercontent.com/u/40186215?v=4" width="40" height="40" alt="metaclam on GitHub">
 </a>
 
-Thanks to **metaclam** for contributing the [DSM Homebrew repair](https://github.com/MrCee/Synology-Homebrew/pull/42). Much appreciated.
+Thanks to **metaclam** for contributing the [DSM Homebrew repair](https://github.com/MrCee/Synology-Homebrew/pull/42), [Oh My Zsh recovery](https://github.com/MrCee/Synology-Homebrew/pull/40) and [shell profile preservation](https://github.com/MrCee/Synology-Homebrew/pull/41). Much appreciated.
 
 ---
 
