@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -20,8 +21,9 @@ class OhMyZshPreservationTests(unittest.TestCase):
         self.target = self.home / ".oh-my-zsh"
         self.environment = dict(
             os.environ, HOME=str(self.home), PATH=str(self.binaries) + ":/usr/bin:/bin",
-            OMZ_TARGET=str(self.target), TEST_LOG=str(self.root / "git-calls"),
+            OMZ_TARGET=str(self.target), TEST_LOG=str(self.root / "git-calls"), TEST_PYTHON=sys.executable,
         )
+        self.command("python3", 'exec "$TEST_PYTHON" "$@"\n')
         self.command("git", r'''printf '%s\n' "$*" >> "$TEST_LOG"
 for destination; do :; done
 mkdir -p "$destination/custom"
@@ -64,6 +66,7 @@ fi
 
     def assert_no_staging(self):
         self.assertEqual(list(self.home.glob(".synobrew-omz.*")), [])
+        self.assertFalse(self.target.with_name(".oh-my-zsh.synobrew-lock").exists())
 
     def test_fresh_install_and_second_run_do_not_clone_again(self):
         first = self.ensure()
@@ -134,18 +137,18 @@ fi
         self.assertEqual(self.backups(), [])
         self.assert_no_staging()
 
-    def install_mv_failure(self):
-        self.command("mv", r'''source="${@: -2:1}"; destination="${@: -1}"
-if [[ "$destination" == "$OMZ_TARGET" ]]; then
-    case "$source" in */.synobrew-omz.*/.oh-my-zsh) exit 1 ;; esac
-    if [[ "${TEST_RESTORE_FAIL:-0}" == 1 ]]; then exit 1; fi
-fi
-exec /bin/mv "$@"
-''')
+    def intercept_publish(self, action):
+        self.command("python3", '''if [[ "${2:-}" == rename && "$4" == "$OMZ_TARGET" ]]; then
+    source=$3
+''' + action + '\nfi\nexec "$TEST_PYTHON" "$@"\n')
+
+    def fail_activation(self):
+        self.intercept_publish('''    case "$source" in */.synobrew-omz.*/.oh-my-zsh) exit 1 ;; esac
+    if [[ "${TEST_RESTORE_FAIL:-0}" == 1 ]]; then exit 1; fi''')
 
     def test_failed_activation_restores_original(self):
         self.partial()
-        self.install_mv_failure()
+        self.fail_activation()
         result = self.ensure()
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue((self.target / "custom/aliases.zsh").exists())
@@ -157,7 +160,7 @@ exec /bin/mv "$@"
 
     def test_failed_restore_retains_backup_and_reports_its_path(self):
         self.partial()
-        self.install_mv_failure()
+        self.fail_activation()
         result = self.ensure(TEST_RESTORE_FAIL="1")
         self.assertNotEqual(result.returncode, 0)
         backup, = self.backups()
@@ -168,17 +171,46 @@ exec /bin/mv "$@"
 
     def test_interrupted_activation_restores_original(self):
         self.partial()
-        self.command("mv", r'''source="${@: -2:1}"; destination="${@: -1}"
-if [[ "$destination" == "$OMZ_TARGET" ]]; then
-    case "$source" in */.synobrew-omz.*/.oh-my-zsh) kill -TERM "$PPID"; exit 1 ;; esac
-fi
-exec /bin/mv "$@"
-''')
+        self.intercept_publish('''    case "$source" in
+        */.synobrew-omz.*/.oh-my-zsh) kill -TERM "$PPID"; exit 1 ;;
+    esac''')
         result = self.ensure()
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue((self.target / "custom/aliases.zsh").exists())
         self.assertTrue((self.target / "personal-note").exists())
         self.assertEqual(self.backups(), [])
+        self.assert_no_staging()
+
+    def test_destination_created_during_activation_keeps_backup_and_empty_directory(self):
+        self.partial()
+        self.intercept_publish('    mkdir "$OMZ_TARGET"')
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not activate Oh My Zsh", result.stderr)
+        self.assertEqual(list(self.target.iterdir()), [])
+        backup, = self.backups()
+        self.assertTrue((backup / "custom/aliases.zsh").is_file())
+        self.assertIn(str(backup), result.stderr)
+        self.assert_no_staging()
+
+    def test_destination_created_during_rollback_keeps_backup_and_new_files(self):
+        self.partial()
+        self.intercept_publish('''    case "$source" in
+        */.synobrew-omz.*/.oh-my-zsh) exit 1 ;;
+    esac
+    mkdir "$OMZ_TARGET"
+    printf 'independent work\\n' > "$OMZ_TARGET/keep"''')
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.target.iterdir()), [self.target / "keep"])
+        self.assertEqual((self.target / "keep").read_text(), "independent work\n")
+        backup, = self.backups()
+        self.assertTrue((backup / "custom/aliases.zsh").is_file())
+        self.assertIn(str(backup), result.stderr)
         self.assert_no_staging()
 
     def test_partial_symlink_is_refused_without_changing_its_target(self):
@@ -215,6 +247,80 @@ exec /bin/mv "$@"
         self.assertEqual((custom / "aliases.zsh").read_text(), "# shared aliases\n")
         self.assertEqual((shared / "aliases.zsh").read_text(), "# shared aliases\n")
 
+    def test_custom_directory_link_to_old_framework_stops_before_backup(self):
+        saved = self.target / "saved-custom"
+        saved.mkdir(parents=True)
+        (saved / "aliases.zsh").write_text("# private alias\n")
+        custom = self.target / "custom"
+        custom.symlink_to("saved-custom", target_is_directory=True)
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("custom symlink uses a path outside the custom tree", result.stderr)
+        self.assertEqual(os.readlink(custom), "saved-custom")
+        self.assertEqual((custom / "aliases.zsh").read_text(), "# private alias\n")
+        self.assertFalse((self.target / "oh-my-zsh.sh").exists())
+        self.assertEqual(self.backups(), [])
+        self.assert_no_staging()
+
+    def test_custom_link_through_old_framework_to_external_file_stops_before_backup(self):
+        self.partial()
+        external = self.home / "external.zsh"
+        external.write_text("# external aliases\n")
+        (self.target / "redirect").symlink_to(external)
+        link = self.target / "custom/linked.zsh"
+        link.symlink_to("../redirect")
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(link.read_text(), "# external aliases\n")
+        self.assertEqual(self.backups(), [])
+        self.assert_no_staging()
+
+    def test_symlink_wholly_within_custom_tree_stays_active(self):
+        self.partial()
+        link = self.target / "custom/plugins/aliases.zsh"
+        link.symlink_to("../aliases.zsh")
+
+        result = self.ensure()
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(os.readlink(link), "../aliases.zsh")
+        self.assertEqual(link.read_text(), "alias personal='echo kept'\n")
+
+    def test_checks_custom_symlinks_in_staged_copy_before_backup(self):
+        self.partial()
+        self.command("cp", '''/bin/cp "$@" || exit $?
+destination=${@: -1}
+ln -s ../personal-note "$destination/new-link"
+''')
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("custom symlink uses a path outside the custom tree", result.stderr)
+        self.assertTrue((self.target / "personal-note").is_file())
+        self.assertEqual(self.backups(), [])
+        self.assert_no_staging()
+
+    def test_custom_link_through_framework_path_alias_stops_before_backup(self):
+        self.partial()
+        alias = self.target.with_name(self.target.name.upper())
+        framework = alias if alias.is_dir() else self.target
+        link = self.target / "custom/linked-note"
+        link.symlink_to("/" + str(framework / "personal-note"))
+        self.assertTrue(link.is_file())
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("custom symlink uses a path outside the custom tree", result.stderr)
+        self.assertTrue(link.is_file())
+        self.assertEqual(self.backups(), [])
+        self.assert_no_staging()
+
     def test_non_directory_destination_is_not_removed(self):
         self.target.write_text("keep this file\n")
         result = self.ensure()
@@ -239,6 +345,19 @@ exec /bin/mv "$@"
         self.assertTrue((self.target / "personal-note").exists())
         self.assertEqual(self.backups(), [])
         self.assert_no_staging()
+
+    def test_existing_recovery_lock_preserves_incomplete_framework(self):
+        self.partial()
+        lock = self.target.with_name(".oh-my-zsh.synobrew-lock")
+        lock.mkdir()
+
+        result = self.ensure()
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not lock Oh My Zsh recovery", result.stderr)
+        self.assertTrue(lock.is_dir())
+        self.assertTrue((self.target / "personal-note").is_file())
+        self.assertFalse((self.root / "git-calls").exists())
 
     def test_installer_recovery_keeps_existing_custom_functions(self):
         self.partial()

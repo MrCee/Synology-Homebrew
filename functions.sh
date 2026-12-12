@@ -34,7 +34,7 @@ func_ensure_oh_my_zsh() (
     # These variables stay in this subshell even while a signal trap unwinds
     # the function; function-local variables may be gone before EXIT runs.
     omz_dir="${1:-$HOME/.oh-my-zsh}"
-    staging= backup= parent= activated=0
+    staging= backup= parent= lock= activated=0
     omz_dir=${omz_dir%/}
     if [[ -z "$omz_dir" || "$omz_dir" == . || "$omz_dir" == .. ]]; then
         echo "Invalid Oh My Zsh destination: $omz_dir" >&2
@@ -50,25 +50,36 @@ func_ensure_oh_my_zsh() (
         return 1
     fi
     parent=$(dirname -- "$omz_dir") || return 1
-    staging=$(mktemp -d "$parent/.synobrew-omz.XXXXXX") || return 1
+    helper="$(dirname -- "${BASH_SOURCE[0]}")/oh-my-zsh-recovery.py"
+    if ! command -v python3 >/dev/null || [[ ! -r "$helper" ]]; then
+        echo "Oh My Zsh recovery requires Python 3 and $helper. The existing directory was not changed." >&2
+        return 1
+    fi
+    lock="$omz_dir.synobrew-lock"
+    if ! mkdir -- "$lock"; then
+        echo "Could not lock Oh My Zsh recovery at $lock. The existing directory was not changed." >&2
+        return 1
+    fi
     _func_omz_cleanup() {
         local exit_status=$?
         trap - EXIT INT TERM HUP
         if [[ "$activated" == 0 && -n "$backup" && -d "$backup/.oh-my-zsh" ]]; then
             if [[ ! -e "$omz_dir" && ! -L "$omz_dir" ]] &&
-               mv -- "$backup/.oh-my-zsh" "$omz_dir"; then
+               python3 "$helper" rename "$backup/.oh-my-zsh" "$omz_dir"; then
                 rmdir -- "$backup" 2>/dev/null || true
                 echo "The original directory was restored." >&2
             else
                 echo "Original files remain at $backup/.oh-my-zsh; the destination was not overwritten." >&2
             fi
         fi
-        rm -rf -- "$staging"
+        [[ -z "$staging" ]] || rm -rf -- "$staging"
+        rmdir -- "$lock" || true
         exit "$exit_status"
     }
     trap _func_omz_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM HUP
+    staging=$(mktemp -d "$parent/.synobrew-omz.XXXXXX") || return 1
 
     echo "Installing Oh My Zsh (non-interactive, staged clone)..."
     if ! git clone --depth=1 -- https://github.com/ohmyzsh/ohmyzsh.git "$staging/.oh-my-zsh"; then
@@ -101,10 +112,14 @@ func_ensure_oh_my_zsh() (
             echo "Could not preserve Oh My Zsh custom content; the existing directory was not changed." >&2
             return 1
         fi
+        if ! python3 "$helper" verify-custom "$omz_dir" "$staging/.oh-my-zsh"; then
+            echo "Could not safely preserve Oh My Zsh custom symlinks; the existing directory was not changed." >&2
+            return 1
+        fi
     fi
     if [[ -d "$omz_dir" ]]; then
         backup=$(mktemp -d "$parent/.oh-my-zsh-backup.$(date +%Y%m%d-%H%M%S).XXXXXX") || return 1
-        if ! mv -- "$omz_dir" "$backup/.oh-my-zsh"; then
+        if ! python3 "$helper" rename "$omz_dir" "$backup/.oh-my-zsh"; then
             rmdir -- "$backup" 2>/dev/null || true
             echo "Could not back up Oh My Zsh; the existing directory was not replaced." >&2
             return 1
@@ -114,7 +129,7 @@ func_ensure_oh_my_zsh() (
         echo "Oh My Zsh destination reappeared before activation; preserving both copies." >&2
         return 1
     fi
-    if ! mv -- "$staging/.oh-my-zsh" "$omz_dir"; then
+    if ! python3 "$helper" rename "$staging/.oh-my-zsh" "$omz_dir"; then
         echo "Could not activate Oh My Zsh." >&2
         return 1
     fi
