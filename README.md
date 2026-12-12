@@ -30,7 +30,7 @@ Synology-Homebrew sets up Homebrew and command-line tools on a Synology NAS. **B
 | macOS Apple Silicon | Supported via `/opt/homebrew` |
 | macOS Intel | Best effort via `/usr/local`. [Homebrew Tier 3](https://docs.brew.sh/Support-Tiers#tier-3). |
 
-The installer checks the CPU architecture before setup. This project supports 64-bit x86 and ARM.
+Intel and AMD NAS models use the x86_64 path. ARM64 NAS models follow the same DSM steps with ARM64 binaries. Run `uname -m` in your NAS SSH session to check the architecture.
 
 For Mac requirements, Intel support and background package installation, see the [macOS guide](docs/intel-macos.md).
 
