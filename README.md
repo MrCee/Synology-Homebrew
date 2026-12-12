@@ -48,7 +48,8 @@ For Mac requirements, Intel support and background package installation, see the
 ## ⚠️ Important Safety Notes
 
 - Do not run `install-synology-homebrew.sh` as root. Run it as your normal user; it will request sudo when required.
-- The interactive installer on DSM and Apple Silicon creates a temporary sudoers fragment and removes it during cleanup. Intel Mac installs authenticate with sudo when needed.
+- On DSM and Apple Silicon, the interactive installer creates a temporary `sudoers` rule after you authenticate. The rule allows passwordless `sudo` for your account. Cleanup attempts to remove it on exit and on handled interruptions.
+- Intel Macs use normal macOS `sudo` for privileged setup. See when it may prompt in the [Intel Mac guide](docs/intel-macos.md#intel-mac-binary-only-setup).
 - Synology user homes must be enabled in DSM before installation.
 - Synology uses `/home` as a bind mount to `/var/services/homes`; the installer prepares this for the active session.
 - Homebrew is isolated from DSM packages, but the installer does create compatibility files such as `/usr/bin/ldd` and `/etc/os-release` on Synology.
