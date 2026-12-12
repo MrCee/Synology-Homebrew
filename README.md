@@ -10,33 +10,11 @@
 
 macOS is an optional companion platform for using the same package profile on a Mac. See the [macOS guide](docs/intel-macos.md) for Mac-specific setup and Intel binary downloads.
 
-This repository is the public source of truth for the installer, uninstall flow, zsh hardening, and the current Neovim integration.
-
-| Area | Included |
-| --- | --- |
-| 🧰 Homebrew/Linuxbrew | Basic and Advanced install flows |
-| 🐚 zsh | Oh My Zsh, Powerlevel10k, plugins, completion hardening |
-| 📝 Neovim | Canonical `nvim-mrcee` config via `NVIM_APPNAME` |
-| 🧹 Uninstall | Conservative cleanup for managed paths only |
-
 ---
 
 ## 🧭 What This Project Does
 
-Synology-Homebrew installs and maintains a Homebrew/Linuxbrew environment without replacing Synology system packages.
-
-It can:
-
-- install Homebrew/Linuxbrew on Synology DSM
-- prepare the Synology `/home` layout Homebrew expects
-- install a conservative baseline package set
-- optionally apply a richer `config.yaml` package/plugin profile
-- configure zsh, Oh My Zsh, Powerlevel10k, aliases, and shell integrations
-- install Neovim and its language providers
-- install the canonical public Neovim config from [`MrCee/nvim-mrcee`](https://github.com/MrCee/nvim-mrcee)
-- uninstall Homebrew, Oh My Zsh, and only known-safe Neovim config/state paths
-
-macOS support is included so the same `config.yaml` can be used for local development or parity with a Synology NAS.
+The installer prepares the DSM `/home` mount and installs Homebrew at `/home/linuxbrew/.linuxbrew`. Basic mode installs the baseline tools. Advanced mode also applies the packages, shell plugins, aliases and Neovim configuration selected in [`config.yaml`](./config.yaml).
 
 ---
 
@@ -51,9 +29,9 @@ macOS support is included so the same `config.yaml` can be used for local develo
 | Synology ARM64 / aarch64 | Supported where Homebrew supports the platform |
 | 32-bit ARM / i386 | Blocked by design |
 | macOS Apple Silicon | Supported via `/opt/homebrew` |
-| macOS Intel | Best effort via `/usr/local`; upstream Tier 3 |
+| macOS Intel | Best effort via `/usr/local`. [Homebrew Tier 3](https://docs.brew.sh/Support-Tiers#tier-3). |
 
-The installer performs upfront CPU architecture checks. Homebrew does not support 32-bit platforms, so those systems are blocked early instead of failing halfway through the Homebrew installer.
+The installer checks the CPU architecture before setup. This project supports 64-bit x86 and ARM.
 
 For Mac requirements, Intel support and background package installation, see the [macOS guide](docs/intel-macos.md).
 
@@ -61,30 +39,21 @@ For Mac requirements, Intel support and background package installation, see the
 
 ## ✨ Key Features
 
-- Basic and Advanced install modes, plus an optional macOS background package stage
-- Synology/Linuxbrew install root at `/home/linuxbrew/.linuxbrew`
-- macOS Homebrew roots handled automatically
-- Minimal baseline mode with an optional safe prune prompt
-- YAML-driven Advanced mode using `config.yaml`
-- Non-interactive Oh My Zsh install
-- Powerlevel10k theme setup
-- zsh autosuggestions and syntax highlighting support
-- zsh completion permission hardening before final shell handoff
-- Neovim bootstrap using `NVIM_APPNAME="nvim-mrcee"` when needed
-- Uninstall flow with conservative Neovim cleanup rules
+- Optional pruning of additional leaf formulas in Basic mode
+- Non-interactive Oh My Zsh setup, Powerlevel10k and completion permission fixes in Advanced mode
+- Standalone recovery for existing DSM installations and optional macOS background package setup
 
 ---
 
 ## ⚠️ Important Safety Notes
 
 - Do not run `install-synology-homebrew.sh` as root. Run it as your normal user; it will request sudo when required.
-- The installer creates a temporary sudoers fragment during a run and removes it during cleanup.
+- The interactive installer on DSM and Apple Silicon creates a temporary sudoers fragment and removes it during cleanup. Intel Mac installs authenticate with sudo when needed.
 - Synology user homes must be enabled in DSM before installation.
 - Synology uses `/home` as a bind mount to `/var/services/homes`; the installer prepares this for the active session.
 - Homebrew is isolated from DSM packages, but the installer does create compatibility files such as `/usr/bin/ldd` and `/etc/os-release` on Synology.
 - Advanced mode edits shell files such as `~/.zshrc`.
-- Existing user Neovim configs are not blindly overwritten.
-- Uninstall is intentionally conservative around unknown Neovim directories.
+- See the [Neovim configuration rules](#neovim-setup) and [uninstall effects](#uninstall) for how each workflow handles existing shell and editor settings.
 
 ---
 
@@ -146,9 +115,9 @@ You do not need Homebrew or `yq` installed before running the Synology installer
 1. Check that [Git is available on the NAS](#3-check-git).
 2. Prepare the Synology `/home` layout and reuse or install Linuxbrew.
 3. Initialise Homebrew and install `yq`, using a verified standalone binary if needed.
-4. Install the baseline tools, reporting package failures while attempting the remaining items.
+4. Attempt all baseline packages and run `brew upgrade` for installed formulas.
 5. In Advanced mode, validate `config.yaml` and apply its packages, plugins, aliases and shell setup.
-6. Complete cleanup and hand the interactive terminal to zsh.
+6. Clean up and start an interactive zsh login shell.
 
 Basic mode ignores the YAML profile. Homebrew/bootstrap errors stop setup; other
 package failures are reported, so reaching the end does not guarantee every
@@ -179,28 +148,28 @@ Baseline packages:
 | --- | --- |
 | Synology/Linux | `yq binutils glibc gcc git ruby python3 zsh` |
 
-At the end of Basic mode, the installer can optionally prune extra explicitly installed leaf formulas back to the baseline. It does not remove dependencies that are still required by remaining formulas or Homebrew itself.
+At the end of Basic mode, the installer offers to remove leaf formulas outside the baseline. It resolves baseline aliases such as `python3` to their actual formula names, rechecks the selected extras after confirmation, and disables Homebrew's automatic dependency removal for those uninstalls. If it cannot verify the baseline, it skips pruning.
 
 ### Advanced
 
-Advanced mode follows the installation order above, then validates and applies `config.yaml`. YAML validation runs after Homebrew and `yq` setup; it does not require a preinstalled `yq` or a separate Ruby/Psych validation step.
+Advanced mode validates and applies `config.yaml` after Homebrew and `yq` are ready.
 
 On a fresh NAS, complete [steps 1–3](#fresh-synology-nas) before running the Advanced commands.
 
 ```zsh
 git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
 cd ~/Synology-Homebrew
-$EDITOR config.yaml
+${EDITOR:-vi} config.yaml
 ./install-synology-homebrew.sh
 ```
 
-Choose `2` when prompted.
+Choose `2` (**Advanced Install**) when prompted.
 
 Each package or plugin in `config.yaml` uses an action:
 
 | Action | Meaning |
 | --- | --- |
-| `install` | Install or update the item |
+| `install` | Ensure the item is installed. An existing formula is reused during the profile phase. |
 | `uninstall` | Remove the item where the script owns the path |
 | `skip` | Leave the item alone |
 
@@ -218,7 +187,7 @@ requirements, commands, limitations and troubleshooting.
 
 ### 🧰 Homebrew / Linuxbrew
 
-On Synology and Linux, Homebrew is installed under:
+The Synology DSM installation path is:
 
 ```zsh
 /home/linuxbrew/.linuxbrew
@@ -231,7 +200,9 @@ On macOS, the standard Homebrew locations are used:
 /usr/local      # Intel
 ```
 
-The installer writes the appropriate Homebrew shell environment into the platform profile file so `brew` is available in future shells. It updates clearly marked environment and interactive-shell handoff blocks instead of replacing the profile. Existing settings remain in their original order after the environment block and before Synology's zsh handoff. Changed existing profiles are backed up under `${XDG_STATE_HOME:-~/.local/state}/synology-homebrew/backups`; profile symlinks and permissions are preserved, and an unchanged rerun does not rewrite the file. Unmarked legacy installer configuration is retained for manual review. The installer activates its template directly and does not execute the existing user profile during setup.
+The foreground DSM and Apple Silicon installers manage marked Homebrew blocks in `~/.profile` and `~/.zprofile` respectively. Existing settings retain their relative order. If an existing profile changes, the installer saves a backup under `${XDG_STATE_HOME:-~/.local/state}/synology-homebrew/backups`. It preserves profile symlinks and permissions, and skips unchanged rewrites. Review unmarked legacy installer settings manually. The installer loads its own template during setup.
+
+Intel Mac and macOS background setup add a Homebrew environment line to `~/.zprofile` if that exact line is missing.
 
 <a name="synology-boot-up-task"></a>
 
@@ -253,31 +224,44 @@ Recommended settings:
 | Event | `Boot-up` |
 | Enabled | yes |
 
-Script:
+Task script:
 
 ```bash
 #!/bin/bash
-[[ ! -d /home ]] && mkdir /home
+set -e
+homes=$(readlink -f /var/services/homes)
+[[ -d "$homes" && ! -L /home ]] || exit 1
+case "$homes" in /|/home|/home/*) exit 1 ;; esac
 
-if ! grep -qs ' /home ' /proc/mounts; then
-  mount -o bind "$(readlink -f /var/services/homes)" /home
+home_mount=$(awk '$2 == "/home" { print; exit }' /proc/mounts)
+if [[ -z "$home_mount" ]]; then
+  [[ -d /home ]] || mkdir /home
+  entries=$(find /home -mindepth 1 -maxdepth 1 -print -quit)
+  if [[ -n "$entries" ]]; then
+    echo '/home contains files. Leaving it alone.' >&2
+    exit 1
+  fi
+  mount -o bind "$homes" /home
 fi
 
+if [[ ! /home -ef "$homes" ]]; then
+  echo '/home is not the expected DSM homes mount. Leaving it alone.' >&2
+  exit 1
+fi
 chown root:root /home
 chmod 775 /home
 
-if [[ -d /home/linuxbrew ]]; then
+if [[ -d /home/linuxbrew && ! -L /home/linuxbrew ]]; then
   chown root:root /home/linuxbrew
   chmod 775 /home/linuxbrew
 fi
 ```
 
-This task does not start Homebrew as a service. It only restores the expected `/home` mount and permissions so shells can find `/home/linuxbrew/.linuxbrew` after a reboot.
+The task prepares the expected mount and permissions so shells can find `/home/linuxbrew/.linuxbrew` after a reboot. It leaves `/home` alone if it is mounted from somewhere else or is unmounted and contains files.
 
 ### Repair an existing DSM installation
 
-If a previously working installation loses its `/home` mount or DSM compatibility files,
-use the standalone repair command rather than rerunning the full installer:
+If a previously working installation loses its `/home` mount or DSM compatibility files, run the standalone repair from this checkout:
 
 ```bash
 bash repair-dsm-homebrew.sh --check
@@ -314,12 +298,7 @@ It restores compatibility files only and leaves an established `/home` mount in 
 A failed apply attempts to roll back this run's file and mount changes. Do not run the
 repair concurrently with other Homebrew or configuration operations.
 
-The repair does not install or upgrade packages, edit shell configuration or Homebrew
-source, change directory ownership recursively, or add scheduled tasks. Existing manual
-Homebrew probe patches are left alone; restoring the expected wrapper makes those local
-patches unnecessary after a later upstream update replaces them. The documented boot
-task above still only prepares `/home`; check compatibility files again after DSM updates.
-This is an existing-install recovery command, not a fresh-install bootstrap.
+The repair is limited to the mount and compatibility files. It leaves packages, shell settings and Homebrew source, including any local probe patches, in place. Check compatibility files again after a DSM update. The [Boot-up task](#synology-boot-up-task) handles the mount only.
 
 Isolated regression tests can be run without changing system files or performing mounts:
 
@@ -329,7 +308,7 @@ python3 -m unittest discover -s tests -p 'test_dsm_homebrew_repair.py' -v
 
 ### 🐚 zsh
 
-Advanced mode configures zsh as the interactive shell experience after the installer finishes. On Synology, Homebrew's zsh is symlinked at `/bin/zsh` and the final installer step hands the session to zsh.
+The installer ends an interactive setup by starting a zsh login shell. On DSM, it points `/bin/zsh` to Homebrew's zsh. Advanced mode configures the Oh My Zsh integrations.
 
 ### 🧩 Oh My Zsh
 
@@ -345,7 +324,7 @@ Powerlevel10k is cloned into the Oh My Zsh custom theme directory when enabled i
 
 ### 🔌 Plugins And Tools
 
-The default Advanced profile currently includes useful shell and editor tools such as:
+The baseline and default Advanced profile together include these tools:
 
 | Tool | Purpose |
 | --- | --- |
@@ -372,21 +351,11 @@ The authoritative package and plugin list is [`config.yaml`](./config.yaml).
 
 ### 📝 Neovim Using nvim-mrcee
 
-Advanced mode can install Neovim and the canonical public config:
-
-```zsh
-https://github.com/MrCee/nvim-mrcee
-```
-
-The preferred config path is:
-
-```zsh
-~/.config/nvim-mrcee
-```
-
-This avoids depending on `~/.config/nvim`, which is a common location for personal Neovim configs.
+See [Neovim setup](#neovim-setup) for the default config location and using a separate directory.
 
 ---
+
+<a name="neovim-setup"></a>
 
 ## 📝 Neovim
 
@@ -394,11 +363,9 @@ The canonical Neovim config for this project is [`MrCee/nvim-mrcee`](https://git
 
 When Advanced mode installs the Neovim profile:
 
-- `neovim` is installed through Homebrew
-- Python provider support is created under `~/.local/share/neovim-python`
-- Node, npm, Ruby gem, and fzf helper setup is handled for the editor workflow
-- the canonical config is cloned or updated from `https://github.com/MrCee/nvim-mrcee`
-- when the config lives at `~/.config/nvim-mrcee`, the shell alias uses:
+- DSM and Apple Silicon use Homebrew and set up a Python provider under `~/.local/share/neovim-python`.
+- Intel uses the [Mac binary route](docs/intel-macos.md#intel-mac-binary-only-setup) for Neovim and Node, then installs the configured plugins and Mason tools.
+- For a config under `~/.config/nvim-mrcee`, select that app name when launching Neovim:
 
 ```zsh
 alias nvim="NVIM_APPNAME=\"nvim-mrcee\" nvim"
@@ -406,14 +373,11 @@ alias nvim="NVIM_APPNAME=\"nvim-mrcee\" nvim"
 
 ### Config Directory Behaviour
 
-The installer is deliberately cautious:
+The default config target in `config.yaml` is `~/.config/nvim`. The installer uses `git pull --ff-only` to update an existing checkout with the configured origin. A checkout from a different origin stops config setup. Set `plugins.mrcee.nvim.directory` to `~/.config/nvim-mrcee` before Advanced setup to use a separate config alongside your own.
 
-- If `~/.config/nvim` is absent or empty, the canonical repo may be installed there.
-- If `~/.config/nvim` is already the canonical repo, it can be updated with `git pull --ff-only`.
-- If `~/.config/nvim` contains an existing user config, it is left untouched.
-- In that case, the canonical config is installed at `~/.config/nvim-mrcee` and selected with `NVIM_APPNAME="nvim-mrcee"`.
+On DSM and Apple Silicon, a non-empty, non-Git default config causes the installer to try `~/.config/nvim-mrcee`. The Neovim setup on those platforms also scans files under `~/.config` for `unnamedplus` and can add its OSC52 clipboard configuration to matching files. To skip the Neovim package and config setup, set both `packages.neovim.action` and `plugins.mrcee.nvim.action` to `skip` in `config.yaml`.
 
-For ongoing use, `~/.config/nvim-mrcee` is preferred over `~/.config/nvim` because it keeps this repo's maintained config separate from any personal default Neovim setup.
+On Intel, choose a separate directory explicitly when the default directory already contains your own config. The Intel Neovim helper also preserves local edits in an existing matching checkout.
 
 ---
 
@@ -437,7 +401,13 @@ Do not treat `ZSH_DISABLE_COMPFIX=true` as the main fix. It can suppress Oh My Z
 
 ---
 
+<a name="uninstall"></a>
+
 ## 🧹 Uninstall
+
+Save any personal shell profiles and Oh My Zsh custom files you want to keep before uninstalling. The script removes `~/.zshrc`, `~/.oh-my-zsh` and `~/.p10k.zsh`. On macOS, it also removes `~/.zprofile`. On DSM, it replaces `~/.profile` with `/etc.defaults/profile`.
+
+On a Mac with an unfinished [package queue](docs/intel-macos.md#background-packages-and-status-window), pause the queue, wait for the current formula to finish, then run `bash ./background-packages.sh abandon` from the checkout. This cancels the queue and keeps installed packages and logs.
 
 Run the uninstall script from the repository:
 
@@ -446,13 +416,11 @@ cd ~/Synology-Homebrew
 ./uninstall-synology-homebrew.sh
 ```
 
-The uninstall flow can remove:
+The confirmed uninstall also performs these actions:
 
 - Homebrew using Homebrew's official non-interactive uninstall script
-- Synology compatibility files created by this project
-- `/home/linuxbrew` on Synology after Homebrew removal
-- Oh My Zsh at `~/.oh-my-zsh`
-- `~/.zshrc`, `~/.p10k.zsh`, Powerlevel10k cache files, and related package-manager cache paths
+- Removal of `/usr/bin/ldd`, `/etc/os-release`, `/etc/ld.so.conf` and `/home/linuxbrew` on DSM
+- Powerlevel10k and package-manager cache cleanup, including `~/perl5`, `~/.cpan` and `~/.npm`
 - canonical Neovim config/state when you opt in
 
 ### Neovim Cleanup Rules
@@ -464,12 +432,12 @@ If you choose to remove Neovim config and cached files, uninstall checks both:
 ~/.config/nvim-mrcee
 ```
 
-It removes a directory only when one of these is true:
+Each of the two directories can be removed if either of these conditions applies:
 
 - it is a git checkout whose origin is `https://github.com/MrCee/nvim-mrcee`
-- it is a tiny non-git `~/.config/nvim` leftover of at most 16 KiB and at most 3 files
+- it is a non-Git directory of at most 16 KiB and at most 3 files
 
-It does not remove large unknown user configs, non-canonical git checkouts, or substantial personal `~/.config/nvim` directories.
+When it removes a qualifying directory, the script also clears the `nvim-mrcee` cache, data and state directories.
 
 ---
 
@@ -504,6 +472,8 @@ Expected prefix:
 
 ---
 
+<a name="troubleshooting"></a>
+
 ## 🩺 Troubleshooting
 
 ### Missing yq or a YAML Error
@@ -515,8 +485,6 @@ Update the checkout and rerun the installer. If `yq` bootstrap fails, inspect th
 ### `git clone` Is Not Available
 
 On a fresh Synology DSM system, `git clone` may fail because Git is not installed yet. [Check and install Git](#3-check-git), then rerun the Synology-Homebrew clone command.
-
-This is a Stage 0 bootstrap step. Synology-Homebrew is the Stage 1 Homebrew/Linuxbrew environment installer and should be cloned after Git is working.
 
 ### Insecure Completion Directories
 
@@ -543,7 +511,7 @@ exec zsh -il
 
 ### Homebrew Temp Sticky-Bit Warning
 
-On Synology, Homebrew may warn if temporary paths are on DSM's small system volume or have unexpected permissions. This installer sets:
+On Synology, Homebrew may warn if temporary paths are on DSM's small system volume or have unexpected permissions. The installer uses these defaults when the variables are unset or empty:
 
 ```zsh
 HOMEBREW_TEMP="$HOME/tmp"
@@ -562,11 +530,7 @@ ls -la ~/.config/nvim ~/.config/nvim-mrcee 2>/dev/null
 git -C ~/.config/nvim-mrcee remote get-url origin
 ```
 
-The maintained config should come from:
-
-```zsh
-https://github.com/MrCee/nvim-mrcee
-```
+The maintained config comes from [MrCee/nvim-mrcee](https://github.com/MrCee/nvim-mrcee).
 
 If you keep a personal `~/.config/nvim`, use `NVIM_APPNAME="nvim-mrcee"` for this project's config.
 
@@ -596,5 +560,7 @@ Thanks to **metaclam** for contributing the [DSM Homebrew repair](https://github
 ---
 
 ## Support
+
+For installation questions or bugs, use [GitHub Issues](https://github.com/MrCee/Synology-Homebrew/issues). For private vulnerability reports, see the [security policy](./SECURITY.md).
 
 [Buy me a coffee](https://www.buymeacoffee.com/MrCee)

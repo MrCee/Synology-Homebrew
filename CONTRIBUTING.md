@@ -1,72 +1,36 @@
-# 🤝 Contributing to Synology-Homebrew
+# Contributing to Synology-Homebrew
 
-Thanks for being interested in contributing! We welcome pull requests, issues, and improvements of any kind 🙌
+## Propose a change
 
----
+1. Fork the repository, clone your fork, and create a branch, for example `git switch -c my-fix`.
+2. Make and test a focused change.
+3. Commit and push your branch to your fork, then open a pull request against `main`. Summarize the change, link any relevant issue, and describe the tests you ran.
 
-## 🛠️ How to Contribute
+The project uses the [MIT License](LICENSE).
 
-1. **Fork the repository**
-2. Create a new feature branch:
-   ```bash
-   git checkout -b my-feature
-   ```
-3. Make your changes
-4. Test your changes on a Synology NAS (DSM 7.2+) or macOS
-5. Commit and push:
-   ```bash
-   git commit -m "Add: <your feature/fix>"
-   git push origin my-feature
-   ```
-6. Open a **Pull Request** against `main`
+## Test your change
 
----
+From the repository root, run the offline tests with Python 3.
 
-## 🧪 Testing Guidelines
+```bash
+python3 -m unittest discover -s tests -v
+```
 
-- Run the installer on Synology DSM 7.2+ and/or macOS
-- Validate changes using:
-  ```bash
-  ./install-synology-homebrew.sh
-  ```
-- Ensure Minimal and Advanced modes work cleanly
-- If modifying `config.yaml`, validate structure + aliases
+The test output reports skipped cases and their prerequisites, such as macOS, zsh, or `yq`.
 
----
+Run `bash -n` for each changed Bash script. For example, run `bash -n install-synology-homebrew.sh` after editing the installer.
 
-## 🧰 Code Style
+When you change installer behavior, test the relevant Minimal or Advanced path on a test system. Use DSM 7.2 or newer for the recommended Synology test environment, or see the [macOS guide](docs/intel-macos.md) for the Mac paths. Record the OS version, architecture, mode, and which paths you tested. Review the [installation instructions](README.md) before running the installer on a test machine.
 
-- Stick to Bash best practices (`set -euo pipefail`)
-- Prioritize readability over cleverness
-- Keep `eval` blocks minimal and explicit
-- Use consistent spacing and naming
+## Code and configuration
 
----
+- Follow existing Bash conventions and keep error handling readable. Make any necessary `eval` use explicit.
+- Preserve user-owned configuration when changing installer or recovery behavior.
+- Put Homebrew formulae under `packages` and shell or editor plugins under `plugins` in [`config.yaml`](config.yaml). Follow the existing `action`, `aliases`, and `eval` structure.
+- Add aliases or initialization only when the tool needs them. Check expanded aliases and initialization in the relevant shell, and note any new dependencies in the pull request.
 
-## 🐛 Issues
+## Report a problem
 
-When opening an issue, please include:
+For ordinary bugs and feature requests, use [GitHub Issues](https://github.com/MrCee/Synology-Homebrew/issues). For a bug, include the project revision, OS and architecture, the command or mode, expected and actual behavior, and relevant redacted output.
 
-- ✅ DSM version or macOS version
-- ✅ Steps to reproduce
-- ✅ Logs or terminal output
-- ✅ What you expected vs. what happened
-
----
-
-## 📦 Contributing Packages
-
-Want to add packages to `config.yaml`?
-
-- Add them under the correct section (e.g., `packages:` or `plugins:`)
-- Provide useful aliases (e.g. `cat → bat`)
-- Add `eval` if runtime initialization is needed
-- Mention dependencies in your PR
-
----
-
-## 🙏 Thank You
-
-Whether it’s a code fix, typo, or test — every contribution helps.
-Your effort is what keeps open source great 💙
-
+For a suspected vulnerability, follow the [private reporting instructions](SECURITY.md).

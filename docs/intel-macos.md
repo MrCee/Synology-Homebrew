@@ -2,72 +2,55 @@
 
 [Back to Synology-Homebrew](../README.md)
 
-Synology DSM is the project's primary platform. This guide covers optional Mac
-support, particularly Intel Macs affected by Homebrew's reduced binary support.
-The Mac-specific package routes do not replace the Synology/Linuxbrew workflow.
+This guide covers the optional Apple Silicon and Intel Mac setup. For a NAS, use
+the [DSM install instructions](../README.md#fresh-synology-nas).
 
 ## Running the installer on a Mac
 
-Apple Silicon uses the existing Homebrew setup under `/opt/homebrew`. Intel uses
-`/usr/local`, reuses Apple's baseline tools, and routes package installs through
-verified binaries. Run the same interactive installer for its original Minimal,
-Advanced and Background options:
+Run the installer from a terminal as your normal Mac administrator. Use a native
+Apple Silicon terminal on an Apple Silicon Mac so the installer selects
+`/opt/homebrew`. On Intel, it selects `/usr/local` and uses a pinned official
+Homebrew installer if Homebrew is missing. Intel bottle installs require Apple's
+Command Line Tools. [Homebrew macOS requirements](https://docs.brew.sh/Installation#macos-requirements)
+
+For a new checkout with Git available:
 
 ```sh
+git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
 cd ~/Synology-Homebrew
-git pull --ff-only
 bash ./install-synology-homebrew.sh
 ```
 
-Keep local edits if Git refuses the pull; resolve them rather than discarding a
-customised configuration. The interactive installer authenticates sudo before
-installing missing Homebrew. It reuses Python 3.12+ when available, or installs
-the SHA-256-verified official Python 3.13.17 macOS package and sets up its HTTPS
-certificates before processing packages. This does not restore missing Intel bottles.
+For an existing checkout, [update it first](../README.md#update-an-existing-checkout).
+Choose one of the interactive modes:
+
+| Option | What it sets up |
+| --- | --- |
+| `1` Minimal | Homebrew and the platform baseline. Intel reuses Apple's tools and working Git, Python and zsh. |
+| `2` Advanced | Applies the packages, shell settings and Neovim options in `config.yaml`. |
+| `3` Background | Prepares Homebrew and the shell, then [queues packages](#background-packages-and-status-window). |
 
 ## Intel Mac binary-only setup
 
-To guard ordinary `brew install` calls made by other scripts on this Mac, run
-`python3 enable-binary-brew.py` once. This replaces `/usr/local/bin/brew` with a
-small entry wrapper and preserves the original symlink as
-`/usr/local/bin/brew.before-synobrew`.
-Keep this checkout at its current location while the wrapper is enabled.
+Intel package installation uses `install-macos-binaries.py`. The interactive
+installer authenticates with sudo where needed, reuses Python 3.12+ or installs
+the SHA-256-verified Python 3.13.17 package and configures its HTTPS certificates.
+It adds the Homebrew environment line to `~/.zprofile` if missing.
 
-The wrapper routes formula installs through the binary-only installer, refuses
-source/HEAD and unsupported install options, and blocks unguarded upgrade,
-reinstall, bundle, postinstall and test commands. Read commands still use real
-Homebrew. Existing formula versions are reused; this is not an automatic updater.
-New tools without a compatible bottle fail rather than compile. Add a verified
-binary source to the manifest when needed. Cask installation is currently refused.
+From the checkout on Intel macOS:
 
-The guarantee applies to these entry points. A script explicitly invoking
-`/usr/local/Homebrew/bin/brew`, another package manager or a compiler can bypass
-the wrapper. Legacy repo helpers also route brew calls through the guard; their
-Python installs are wheel-only and npm lifecycle scripts are disabled on Intel.
-The Intel Neovim helper installs binary Neovim/Node, then applies the YAML-selected
-configuration and native plugins when explicitly enabled by Advanced setup.
-Configured Mason language servers and formatting/linting tools are installed as well.
+```sh
+bash ./install-synology-homebrew.sh --plan
+bash ./install-synology-homebrew.sh --packages-only
+bash ./install-synology-homebrew.sh --packages-only jq fd
+```
 
-To remove the machine entry guard, restore the preserved symlink with:
-`mv /usr/local/bin/brew.before-synobrew /usr/local/bin/brew`.
-
-On Intel macOS, `./install-synology-homebrew.sh` retains the original interactive
-Minimal / Advanced / Background menu, YAML package and plugin selection, shell
-setup and final zsh handoff. Only package acquisition changes: Intel package
-installs use `install-macos-binaries.py`, with no implicit Homebrew source builds.
-Advanced setup enables native Neovim plugin builds, including Tree-sitter,
-LuaSnip and Telescope, and installs configured Mason tools. These plugin builds
-are separate from Homebrew formula builds. Intel setup does not create a
-passwordless sudoers fragment or replace the existing shell profile.
-Use `./install-synology-homebrew.sh --packages-only` for the package-only path.
-Python 3.12+ and an existing Homebrew installation in `/usr/local` are required.
-The interactive bootstrap exports the validated runtime as `SYNOBREW_PYTHON`
-for package helpers and background workers. Explicit package-only and plan runs
-require a prepared Python runtime (`SYNOBREW_PYTHON` can select it).
-Run `./install-synology-homebrew.sh --plan` to display the Intel download routes
-without installing, downloading or changing any packages. macOS Intel detection
-happens before the legacy installer; Apple Silicon and Synology retain their
-existing workflows. These Intel binaries must not be used on Linux.
+`--plan` lists package routes without downloading or installing them.
+`--packages-only` processes the formulas with `action: install` in `config.yaml`
+or the formula names you provide. It requires existing Homebrew in `/usr/local`.
+Both commands need Python 3.12+ at `/usr/local/bin/python3` or at the path selected
+with `SYNOBREW_PYTHON`. Both are Intel-only. Use the interactive Advanced option
+for shell and plugin setup.
 
 - Reuses installed Homebrew formulae, then uses pinned Intel binaries in
   `upstream-binaries.json` where available.
@@ -81,25 +64,47 @@ existing workflows. These Intel binaries must not be used on Linux.
 - Delta is pinned to 0.18.2 because the newer releases checked did not publish
   an Intel Mac asset. Its SHA256 was recorded from the official HTTPS release;
   other GitHub assets use release API digests and Node uses official SHASUMS256.
-- Perl reuses Apple's system Perl. The Fuck uses an isolated Apple CLT Python
-  3.9 environment with wheels only, because it imports `imp`, which newer Python
-  releases removed. No global Python packages are changed.
+- Perl reuses Apple's system Perl. The Fuck uses `/usr/bin/python3` in an isolated
+  environment with binary wheels and needs an Apple Python runtime that still
+  provides `imp`.
 - Normal Intel background queues are marked binary-only and use the same guarded
   package backend. Source queues require separate explicit approval; old queues
   without either policy cannot run or resume on Intel.
 
-Use `python3 install-macos-binaries.py <formula> ...` for a subset. Results are
-written after each package to `binary-install-results.json`; failures return a
-nonzero status. The package-only command does not apply plugins or shell configuration; the
-interactive Advanced installer does.
+The package installer writes results to `binary-install-results.json` as it
+processes packages and returns a nonzero status if any requested package fails.
+Advanced setup can also build native Neovim plugins and install configured Mason
+tools. Those builds run separately from guarded Homebrew formula installation.
+
+### Optional guard for other scripts on the Mac
+
+On Intel, with the standard Homebrew symlink and Python 3.12+ available at
+`/usr/local/bin/python3`, run this from the checkout:
+
+```sh
+/usr/local/bin/python3 enable-binary-brew.py
+```
+
+The wrapper routes plain `brew install` formula calls through the binary-only
+installer. It refuses casks, source or HEAD options, and unguarded upgrade,
+reinstall, bundle, postinstall and test commands. Other commands work through
+the original Homebrew entry. Keep the checkout in place while the wrapper is
+enabled. A script calling `/usr/local/Homebrew/bin/brew` directly bypasses it.
+
+To remove an enabled wrapper, restore the symlink it saved:
+
+```sh
+mv /usr/local/bin/brew.before-synobrew /usr/local/bin/brew
+```
 
 ### Last resort: compile only when binaries are unavailable
 
-Normal installation never enables compilation automatically. If a tool has no
-usable bottle after binary alternatives have been tried, explicitly request:
+For an Intel formula that has no usable bottle after binary alternatives have
+been tried, explicitly request a source queue. Replace `FORMULA` with the
+Homebrew formula name.
 
 ```bash
-python3 compile-macos-packages.py --allow-source-builds <formula>
+python3 compile-macos-packages.py --allow-source-builds FORMULA
 ```
 
 This retries the binary-only path first. Only failures explicitly reported by
@@ -117,13 +122,10 @@ bash background-packages.sh resume
 bash background-packages.sh stop
 ```
 
-Consent and the queue snapshot persist across logins. Running/interrupted work
-resumes at the next desktop login; deliberately paused/stopped work stays paused.
-Completed installed formulae and dependencies are reused. This is package-level
-resumption: an interrupted formula's compiler work may restart. The rest of the
-system remains binary-only; the source queue alone uses the preserved official
-Homebrew entry. Compiler/toolchain installation is never silently enabled by
-the binary-only installer.
+An interrupted formula may restart its compiler work when resumed. The source
+queue uses the preserved official Homebrew entry when the optional wrapper is
+installed. See [queue behaviour](#background-packages-and-status-window) for
+what is retained across logins.
 
 ## Background packages and status window
 
@@ -133,8 +135,8 @@ queue. A terminal run hands off to zsh after cleanup. Once packages are ready,
 choose **Finish setup** in the window or run Advanced mode to complete Neovim
 and package integrations.
 
-For an existing Homebrew installation, a binary-only Intel queue can also be
-created directly:
+On Intel, with Homebrew and Python 3.12+ already available, you can also create a
+binary-only queue from the checkout:
 
 ```sh
 bash ./background-packages.sh start ./config.yaml --binary-only
@@ -142,13 +144,12 @@ bash ./background-packages.sh start ./config.yaml --binary-only
 bash ./background-packages.sh start ./config.yaml --binary-only --paused
 ```
 
-The floating window provides progress, logs, pause, stop, resume and retry
-controls. Closing or minimising the window does not stop the worker. Reopen it
-with `bash ./background-packages.sh window`. The queue snapshots its YAML and
-runs as the logged-in Mac user. Running or interrupted jobs resume at the next
-desktop login; deliberately paused or stopped jobs stay paused. Completed
-packages are reused. LaunchAgents and the native window are macOS-only and do
-not add a Synology startup task.
+The floating window shows progress and logs and provides pause, stop, resume and
+retry controls. The worker keeps running when the window closes or minimises.
+Reopen it with `bash ./background-packages.sh window`. Queues save a copy of
+their YAML and run as the Mac user signed in to the desktop. Running or
+interrupted work resumes at the next desktop login. Paused or stopped work
+waits for **Resume**, and completed work is retained.
 
 ## Troubleshooting
 
@@ -164,4 +165,4 @@ not add a Synology startup task.
   with `exec /bin/zsh -il`. Minimal mode does not install the Advanced shell profile.
 
 For shared YAML, shell completion and Neovim troubleshooting, return to the
-[main README](../README.md#-troubleshooting).
+[main README](../README.md#troubleshooting).

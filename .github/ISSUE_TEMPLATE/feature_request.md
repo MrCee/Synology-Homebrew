@@ -1,27 +1,21 @@
 ---
-name: 💡 Feature Request
-about: Got a cool idea or tool to add? Let’s discuss!
+name: Feature request
+about: Suggest an improvement to Synology-Homebrew
 title: "[Feature]: "
 labels: enhancement
 assignees: ''
 ---
 
-## ✨ What's the feature?
+<!-- Report suspected vulnerabilities privately using https://github.com/MrCee/Synology-Homebrew/security/advisories and select Report a vulnerability. -->
 
-<!-- A clear, concise summary of what you'd like added -->
+## What would you like to do?
 
-## 📦 Is this a package/plugin?
+<!-- Describe the workflow you want and how the change would help. -->
 
-- [ ] Brew package (e.g. jq, bat)
-- [ ] Neovim plugin
-- [ ] Zsh alias/plugin
-- [ ] Config/tooling (e.g. fzf-git.sh)
-- [ ] Other:
+## Suggested change
 
-## 🔧 Why is it useful?
+<!-- For a package or plugin, include its Homebrew formula or upstream link. Mention the platform if it matters. -->
 
-<!-- Describe how this would benefit the setup -->
+## Additional context
 
-## 📝 Anything else?
-
-Links, examples, GitHub repos — drop them here!
+<!-- Include examples or workarounds if they help explain the request. -->
