@@ -205,7 +205,7 @@ On macOS, the standard Homebrew locations are used:
 /usr/local      # Intel
 ```
 
-The installer writes the appropriate Homebrew shell environment into the platform profile file so `brew` is available in future shells.
+The installer writes the appropriate Homebrew shell environment into the platform profile file so `brew` is available in future shells. It updates clearly marked environment and interactive-shell handoff blocks instead of replacing the profile. Existing settings remain in their original order after the environment block and before Synology's zsh handoff. Changed existing profiles are backed up under `${XDG_STATE_HOME:-~/.local/state}/synology-homebrew/backups`; profile symlinks and permissions are preserved, and an unchanged rerun does not rewrite the file. Unmarked legacy installer configuration is retained for manual review. The installer activates its template directly and does not execute the existing user profile during setup.
 
 ### 🔁 Synology Reboot Startup
 

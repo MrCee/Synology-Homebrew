@@ -14,11 +14,13 @@ REPO = Path(__file__).resolve().parents[1]
 
 
 class BootstrapPolicyTests(unittest.TestCase):
-    def run_bootstrap(self, platform, arch, fail_package="", packages_ready=False):
+    def run_bootstrap(self, platform, arch, fail_package="", packages_ready=False, existing_profile=""):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "bin").mkdir()
             (root / "profile-templates").mkdir()
+            if existing_profile:
+                (root / ".profile").write_text(existing_profile)
             for name in ("macos-profile-template", "synology-profile-template"):
                 (root / "profile-templates" / name).write_text("# isolated profile\n")
             brew = root / "bin" / "brew"
@@ -70,6 +72,12 @@ if install_brew_and_packages; then exit 0; else exit 1; fi
             )
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return (root / "calls").read_text().splitlines(), result
+
+    def test_existing_user_profile_is_preserved_but_not_executed_by_installer(self):
+        calls, _ = self.run_bootstrap(
+            "Linux", "x86_64", existing_profile='echo user-profile-executed >> "$TEST_LOG"\nexit 1\n',
+        )
+        self.assertNotIn("user-profile-executed", calls)
 
     def test_brew_wrapper_does_not_hide_missing_homebrew(self):
         for installed in (False, True):
