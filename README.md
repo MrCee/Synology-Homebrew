@@ -103,7 +103,7 @@ The installer prompts for your password when it needs `sudo`. Choose `1` (**Mini
 
 <a name="synology-installation-order"></a>
 
-The installer prepares `/home`, sets up Homebrew and `yq`, installs the baseline packages, and runs `brew upgrade`. Homebrew or `yq` setup failures stop the installer. Individual package failures appear in the output.
+The installer prepares `/home`, sets up Homebrew, installs the baseline packages (including `yq`), and runs `brew upgrade`. It stops if Homebrew setup fails. Individual package failures appear in the output.
 
 When setup finishes, check Homebrew in the NAS shell.
 
