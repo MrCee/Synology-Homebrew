@@ -811,7 +811,7 @@ install_brew_and_packages() {
         "$profile_path" "$PROFILE_TEMPLATE" "$HOMEBREW_PATH"; then
         return 1
     fi
-    # Activate the trusted template for the running installer, not user code.
+    # Activate the installer template without sourcing the existing profile.
     source "$PROFILE_TEMPLATE" || return 1
 # ------------------------------------------------------------
 # Minimal mode: suppress zsh first-run wizard without adding
