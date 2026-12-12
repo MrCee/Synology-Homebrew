@@ -75,14 +75,17 @@ If you set a different SSH port in DSM, use `ssh -p PORT your-dsm-user@your-nas-
 
 #### 3. Check Git
 
+Add `/usr/local/bin` to this SSH session’s `PATH` so it can find Git installed from SynoCommunity.
+
 ```bash
+export PATH="$PATH:/usr/local/bin"
 git --version
 ```
 
 If Git is missing, run the [Synology-Git bootstrap command](https://github.com/MrCee/Synology-Git#readme) and check Git again. Enter your DSM administrator password if `sudo` prompts for it.
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/MrCee/Synology-Git/refs/heads/main/install-synology-git.sh | bash
+curl -fsSL https://raw.githubusercontent.com/MrCee/Synology-Git/refs/heads/main/install-synology-git.sh | bash
 git --version
 ```
 
