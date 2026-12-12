@@ -6,17 +6,16 @@
 [![Platform](https://img.shields.io/badge/Platform-DSM%207.2%2B%20%7C%20macOS-1C1C1C)](https://www.synology.com/en-global/dsm)
 [![Architecture](https://img.shields.io/badge/Architecture-x86__64%20%7C%20ARM64-1793D1)](https://en.wikipedia.org/wiki/X86-64)
 
-**Homebrew/Linuxbrew and shell setup for Synology DSM.** Install the command-line tools, Oh My Zsh, Powerlevel10k and Neovim you use on your NAS, with Basic and YAML-driven Advanced modes.
+<a name="-what-this-project-does"></a>
+<a name="-key-features"></a>
 
-macOS is an optional companion platform for using the same package profile on a Mac. See the [macOS guide](docs/intel-macos.md) for Mac-specific setup and Intel binary downloads.
+Synology-Homebrew sets up Homebrew and command-line tools on a Synology NAS. **Basic** installs the standard packages. **Advanced** lets you add packages, Oh My Zsh, Powerlevel10k, aliases and Neovim through [`config.yaml`](./config.yaml).
 
----
-
-## 🧭 What This Project Does
-
-The installer prepares the DSM `/home` mount and installs Homebrew at `/home/linuxbrew/.linuxbrew`. Basic mode installs the baseline tools. Advanced mode also applies the packages, shell plugins, aliases and Neovim configuration selected in [`config.yaml`](./config.yaml).
+**Start here** · [Install on a Synology NAS](#fresh-synology-nas) · [Update an existing checkout](#update-an-existing-checkout) · [Repair Homebrew on DSM](#repair-an-existing-dsm-installation) · [macOS setup](docs/intel-macos.md)
 
 ---
+
+<a name="platform-support"></a>
 
 ## ✅ Current Status
 
@@ -31,19 +30,13 @@ The installer prepares the DSM `/home` mount and installs Homebrew at `/home/lin
 | macOS Apple Silicon | Supported via `/opt/homebrew` |
 | macOS Intel | Best effort via `/usr/local`. [Homebrew Tier 3](https://docs.brew.sh/Support-Tiers#tier-3). |
 
-The installer checks the CPU architecture before setup. This project supports 64-bit x86 and ARM.
+Intel and AMD NAS models use the x86_64 path. ARM64 NAS models follow the same DSM steps with ARM64 binaries. Run `uname -m` in your NAS SSH session to check the architecture.
 
 For Mac requirements, Intel support and background package installation, see the [macOS guide](docs/intel-macos.md).
 
 ---
 
-## ✨ Key Features
-
-- Optional pruning of additional leaf formulas in Basic mode
-- Non-interactive Oh My Zsh setup, Powerlevel10k and completion permission fixes in Advanced mode
-- Standalone recovery for existing DSM installations and optional macOS background package setup
-
----
+<a name="installation-safety"></a>
 
 ## ⚠️ Important Safety Notes
 
@@ -61,6 +54,8 @@ For Mac requirements, Intel support and background package installation, see the
 ## 🚀 Install
 
 ### Fresh Synology NAS
+
+Check [platform support](#platform-support) and read the [installation safety notes](#installation-safety) before starting.
 
 #### 1. Enable user homes in DSM
 
@@ -93,14 +88,21 @@ git --version
 
 You can also install Git through DSM Package Center or [SynoCommunity](https://synocommunity.com/). Continue once `git --version` prints a version number.
 
-#### 4. Clone and run the Basic installer
+<a name="4-clone-and-run-the-basic-installer"></a>
+
+#### 4. Clone and run the installer
 
 ```bash
 git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
-~/Synology-Homebrew/install-synology-homebrew.sh
 ```
 
-The installer prompts for your password when it needs `sudo`. Choose `1` (**Minimal Install**) for Basic mode.
+After the clone succeeds, edit [`config.yaml`](./config.yaml) in the checkout if you want to customise an Advanced install. Then start the installer.
+
+```bash
+cd ~/Synology-Homebrew && ./install-synology-homebrew.sh
+```
+
+Choose `1` (**Minimal Install**) for Basic mode or `2` (**Advanced Install**) to use the YAML profile. Enter your DSM administrator password when the installer requests `sudo`.
 
 <a name="synology-installation-order"></a>
 
@@ -117,16 +119,21 @@ To make Homebrew available automatically after a restart, follow the [optional D
 
 ### Update an Existing Checkout
 
-To get the current integrated installer, run these commands inside your existing checkout:
+Get the current installer from your existing checkout.
 
-```zsh
-cd ~/Synology-Homebrew
-git switch main
-git pull --ff-only
-bash ./install-synology-homebrew.sh
+```bash
+cd ~/Synology-Homebrew &&
+  git switch main &&
+  git pull --ff-only
 ```
 
-If Git reports local changes or divergent history, keep those changes and resolve that message before retrying the update. Do not reset your checkout or replace a customised `config.yaml` just to update the installer.
+If Git reports local changes or divergent history, keep those changes and resolve the Git error before retrying. Keep any customised `config.yaml`.
+
+After the update succeeds, rerun the installer if you want to upgrade packages or apply your selected setup.
+
+```bash
+bash ./install-synology-homebrew.sh
+```
 
 ### Basic
 
@@ -140,22 +147,13 @@ Baseline packages:
 | --- | --- |
 | Synology/Linux | `yq binutils glibc gcc git ruby python3 zsh` |
 
-At the end of Basic mode, the installer offers to remove leaf formulas outside the baseline. It resolves baseline aliases such as `python3` to their actual formula names, rechecks the selected extras after confirmation, and disables Homebrew's automatic dependency removal for those uninstalls. If it cannot verify the baseline, it skips pruning.
+At the end of Basic mode, the installer may offer to remove extra formulas that no other installed formula depends on. Press **Enter** to keep them, or enter **y** to remove the listed extras. The installer resolves aliases such as `python3` before checking what belongs to the baseline.
 
 ### Advanced
 
 Advanced mode validates and applies `config.yaml` after Homebrew and `yq` are ready.
 
-On a fresh NAS, complete [steps 1–3](#fresh-synology-nas) before running the Advanced commands.
-
-```zsh
-git clone https://github.com/MrCee/Synology-Homebrew.git ~/Synology-Homebrew
-cd ~/Synology-Homebrew
-${EDITOR:-vi} config.yaml
-./install-synology-homebrew.sh
-```
-
-Choose `2` (**Advanced Install**) when prompted.
+Follow the [fresh NAS steps](#fresh-synology-nas) and choose `2` (**Advanced Install**). For a customised setup, edit `~/Synology-Homebrew/config.yaml` before running the installer.
 
 Each package or plugin in `config.yaml` uses an action:
 
@@ -172,10 +170,6 @@ verified direct binaries or guarded Homebrew bottles; native Neovim plugin
 builds are a separate Advanced-mode step. macOS also offers a background queue
 and progress window. See the [macOS setup guide](docs/intel-macos.md) for
 requirements, commands, limitations and troubleshooting.
-
----
-
-## 🛠️ Advanced Mode Details
 
 ### 🧰 Homebrew / Linuxbrew
 
@@ -195,6 +189,10 @@ On macOS, the standard Homebrew locations are used:
 The foreground DSM and Apple Silicon installers manage marked Homebrew blocks in `~/.profile` and `~/.zprofile` respectively. Existing settings retain their relative order. If an existing profile changes, the installer saves a backup under `${XDG_STATE_HOME:-~/.local/state}/synology-homebrew/backups`. It preserves profile symlinks and permissions, and skips unchanged rewrites. Review unmarked legacy installer settings manually. The installer loads its own template during setup.
 
 Intel Mac and macOS background setup add a Homebrew environment line to `~/.zprofile` if that exact line is missing.
+
+---
+
+## DSM maintenance
 
 <a name="synology-boot-up-task"></a>
 
@@ -253,7 +251,9 @@ The task prepares the expected mount and permissions so shells can find `/home/l
 
 ### Repair an existing DSM installation
 
-If a previously working installation loses its `/home` mount or DSM compatibility files, run the standalone repair from this checkout:
+Use this when an existing DSM installation loses its `/home` mount or Homebrew reports a missing `/usr/bin/ldd` during a Portable Ruby upgrade. If the repair script is missing from your checkout, [update the checkout](#update-an-existing-checkout) and return here.
+
+From the checkout on your NAS, run the repair check.
 
 ```bash
 bash repair-dsm-homebrew.sh --check
@@ -298,6 +298,10 @@ Isolated regression tests can be run without changing system files or performing
 python3 -m unittest discover -s tests -p 'test_dsm_homebrew_repair.py' -v
 ```
 
+---
+
+## 🛠️ Advanced Mode Details
+
 ### 🐚 zsh
 
 The installer ends an interactive setup by starting a zsh login shell. On DSM, it points `/bin/zsh` to Homebrew's zsh. Advanced mode configures the Oh My Zsh integrations.
@@ -341,12 +345,9 @@ exec zsh
 
 The authoritative package and plugin list is [`config.yaml`](./config.yaml).
 
-### 📝 Neovim Using nvim-mrcee
-
-See [Neovim setup](#neovim-setup) for the default config location and using a separate directory.
-
 ---
 
+<a name="-neovim-using-nvim-mrcee"></a>
 <a name="neovim-setup"></a>
 
 ## 📝 Neovim
@@ -510,7 +511,7 @@ HOMEBREW_TEMP="$HOME/tmp"
 TMPDIR="$HOMEBREW_TEMP"
 ```
 
-for the installer run so large Homebrew work happens under the user's home area rather than DSM's small system partition.
+These defaults keep large temporary files under your home directory during setup.
 
 ### Neovim Config Leftovers
 
