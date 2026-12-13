@@ -174,6 +174,67 @@ func_persist_macos_brew_env
         self.assertIn("upgrade --quiet", calls)
 
 
+class DsmGitBootstrapTests(unittest.TestCase):
+    def test_reuses_git_or_runs_a_complete_bootstrap_and_verifies_git(self):
+        fixture = r'''source "$1/functions.sh"
+git() {
+    [[ "$1" == --version ]] || return 1
+    [[ "$CASE" == existing ]] ||
+        [[ "$CASE" == local_bin && ":$PATH:" == *:/usr/local/bin:* ]] ||
+        [[ -f "$TEST_ROOT/git_ready" ]]
+}
+curl() {
+    printf '%s\n' "$*" > "$TEST_ROOT/download"
+    printf '%s\n' ': > "$TEST_ROOT/executed"'
+    case "$CASE" in
+        download_failure) printf '%s\n' 'exit 0'; return 22 ;;
+        bootstrap_failure) printf '%s\n' 'exit 17' ;;
+        success) printf '%s\n' ': > "$TEST_ROOT/git_ready"' ;;
+    esac
+    return 0
+}
+func_ensure_dsm_git
+status=$?
+[[ "$PATH" == "$TEST_EXPECTED_PATH" ]] || exit 99
+exit "$status"
+'''
+        cases = (
+            ("existing", 0, False, False, "Git is already installed"),
+            ("local_bin", 0, False, False, "Git is already installed"),
+            ("success", 0, True, True, "Git has been installed"),
+            ("download_failure", 1, True, False, "Could not download"),
+            ("bootstrap_failure", 1, True, True, "bootstrap failed"),
+            ("missing_after_bootstrap", 1, True, True, "Git is unavailable after bootstrapping"),
+        )
+        for scenario, status, downloaded, executed, message in cases:
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                path = "/usr/bin:/bin"
+                if scenario == "existing":
+                    path += ":/usr/local/bin"
+                environment = dict(
+                    os.environ,
+                    PATH=path,
+                    TEST_ROOT=temporary,
+                    TEST_EXPECTED_PATH="/usr/bin:/bin:/usr/local/bin",
+                    CASE=scenario,
+                )
+                result = subprocess.run(
+                    ["/bin/bash", "-c", fixture, "test", str(REPO)],
+                    cwd=root, env=environment, capture_output=True, text=True,
+                )
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, status, output)
+                self.assertIn(message, output)
+                self.assertEqual((root / "download").exists(), downloaded)
+                self.assertEqual((root / "executed").exists(), executed)
+                if downloaded:
+                    self.assertIn(
+                        "MrCee/Synology-Git/22551dc04d5f48ca8f7ac6318d279d6be9af0d85/install-synology-git.sh",
+                        (root / "download").read_text(),
+                    )
+
+
 class MinimalPruneTests(unittest.TestCase):
     def run_prune(
         self, darwin, leaves, *, answer="y\n", info_status=0, incomplete=False, duplicate=False,

@@ -117,57 +117,15 @@ if [[ "$EUID" -eq 0 ]]; then
   exit 1  # Triggers cleanup via EXIT trap
 fi
 
-# Check prerequisites of this script
-error=false
-git_install_flag=false
-
+# Check DSM prerequisites before attempting to bootstrap Git.
 if [[ $DARWIN == 0 ]]; then
-  # Check if Synology Homes is enabled
-  if [[ ! -d /var/services/homes/$(whoami) ]]; then
+  if [[ ! -d "/var/services/homes/$(whoami)" ]]; then
     echo "Synology Homes has NOT been enabled. Please enable in DSM Control Panel >> Users & Groups >> Advanced >> User Home." >&2
-    error=true
-  fi
-
-  # Check if Git is installed. The normal README flow already needs Git for
-  # the initial repository clone; this keeps later installer clone steps usable.
-  if ! git --version > /dev/null 2>&1; then
-    echo "Git not installed. Adding the SynoCommunity repository for installer clone steps..."
-
-    # Add SynoCommunity feed if not present
-    if [[ ! -f /usr/syno/etc/packages/feeds ]]; then
-      echo "Adding SynoCommunity feed..."
-      echo '[{"feed":"https://packages.synocommunity.com/","name":"SynoCommunity"}]' | sudo tee /usr/syno/etc/packages/feeds > /dev/null
-      sudo chmod 755 /usr/syno/etc/packages/feeds
-    fi
-
-    # Append to feeds if SynoCommunity is missing
-    if ! sudo grep -q "https://packages.synocommunity.com/" /usr/syno/etc/packages/feeds; then
-      echo "Appending SynoCommunity feed..."
-      echo '[{"feed":"https://packages.synocommunity.com/","name":"SynoCommunity"}]' | sudo tee -a /usr/syno/etc/packages/feeds > /dev/null
-    fi
-
-    # Attempt to install Git
-    echo "Attempting to install Git..."
-    sudo synopkg install_from_server Git
-    git_install_flag=true
-
-    # Confirm if Git was installed successfully
-    if git --version > /dev/null 2>&1; then
-      echo "✅ Git has been installed"
-    else
-      echo "❌ Git could not be installed. Please install it through DSM Package Center, SynoCommunity (https://packages.synocommunity.com), or the Synology-Git bootstrap helper: https://github.com/MrCee/Synology-Git" >&2
-      error=true
-    fi
-  else
-    echo "✅ Git is already installed."
-  fi
-
-  # If any error occurred, exit with status 1 (triggers cleanup)
-  if $error; then
-    echo "❌ Exiting due to errors."
     exit 1
   fi
-fi # end DARWIN=0
+
+  func_ensure_dsm_git || exit 1
+fi
 
 # Define the location of YAML
 CONFIG_YAML_PATH="./config.yaml"
