@@ -93,6 +93,79 @@ class RepairTests(unittest.TestCase):
         legacy=legacy.replace('/etc.defaults/VERSION',str(self.version));self.osrelease.write_text(legacy);self.osrelease.chmod(0o755)
         self.apply();backup=self.backups()[0];r=self.run_mode('--restore',str(backup));self.assertEqual(r.returncode,0,r.stdout+r.stderr)
         self.assertEqual(self.osrelease.read_text(),legacy);self.assertEqual(self.osrelease.stat().st_mode&0o777,0o755);self.assertFalse(self.ldd.exists())
+    def test_repair_one_line_dsm_label_and_restore_original(self):
+        original = 'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\n'
+        self.osrelease.write_text(original)
+        self.ldd.write_text('#!/bin/bash\necho "ldd (GNU libc) 2.36"\n')
+        self.ldd.chmod(0o755)
+        ldd_before = self.ldd.read_bytes()
+
+        check = self.run_mode('--check')
+
+        self.assertEqual(check.returncode, 2, check.stdout + check.stderr)
+        self.assertIn('Replace the one-line DSM version label', check.stdout)
+        self.assertEqual(self.osrelease.read_text(), original)
+        self.assertFalse(self.backups())
+
+        self.apply()
+
+        self.assertIn('ID=synology\n', self.osrelease.read_text())
+        self.assertIn('PRETTY_NAME="Synology DSM 7.4.1-90080 Update 2"\n', self.osrelease.read_text())
+        self.assertEqual(self.ldd.read_bytes(), ldd_before)
+        self.assertEqual(self.run_mode('--check').returncode, 0)
+        backup, = self.backups()
+        self.assertEqual((backup / '1.before').read_text(), original)
+        restore = self.run_mode('--restore', str(backup))
+        self.assertEqual(restore.returncode, 0, restore.stdout + restore.stderr)
+        self.assertEqual(self.osrelease.read_text(), original)
+        self.assertEqual(self.ldd.read_bytes(), ldd_before)
+
+    def test_one_line_dsm_label_without_trailing_newline(self):
+        original = b'PRETTY_NAME="DSM 7.4.1-90080 Update 1"'
+        self.osrelease.write_bytes(original)
+
+        self.apply()
+
+        backup, = self.backups()
+        self.assertEqual((backup / '1.before').read_bytes(), original)
+
+    def test_other_one_line_labels_and_extra_fields_remain_conflicts(self):
+        labels = (
+            'PRETTY_NAME="Custom DSM"\n',
+            'PRETTY_NAME="DSM 7.4.0-90080 Update 1"\n',
+            'PRETTY_NAME="DSM 7.4.1-90081 Update 1"\n',
+            'PRETTY_NAME="DSM 7.4.1-90080 Update 2"\n',
+            'PRETTY_NAME="DSM 7.4.1-90080 Update 3"\n',
+            'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\0\n',
+            'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\n\n',
+            'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\nCUSTOM=keep\n',
+        )
+        for label in labels:
+            with self.subTest(label=label):
+                self.osrelease.write_text(label)
+
+                result = self.run_mode('--apply')
+
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn('CONFLICT', result.stdout)
+                self.assertEqual(self.osrelease.read_text(), label)
+                self.assertFalse(self.ldd.exists())
+                self.assertFalse(self.backups())
+
+    def test_linked_one_line_dsm_label_remains_a_conflict(self):
+        label = self.root / 'linked-os-release'
+        label.write_text('PRETTY_NAME="DSM 7.4.1-90080 Update 1"\n')
+        self.osrelease.symlink_to(label)
+
+        result = self.run_mode('--apply')
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('CONFLICT', result.stdout)
+        self.assertTrue(self.osrelease.is_symlink())
+        self.assertEqual(label.read_text(), 'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\n')
+        self.assertFalse(self.ldd.exists())
+        self.assertFalse(self.backups())
+
     def test_no_hiding_nonempty_home(self):
         self.home.unlink();self.home.mkdir();(self.home/'keep').write_text('data')
         r=self.run_mode('--apply');self.assertNotEqual(r.returncode,0);self.assertIn('would hide',r.stderr);self.assertFalse(self.ldd.exists())

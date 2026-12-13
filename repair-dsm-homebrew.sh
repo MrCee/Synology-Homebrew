@@ -363,6 +363,21 @@ VERSION_ID="$product"
 VERSION="$product-$build Update $update"
 EOF
 )
+# Accept the exact one-line DSM label for an older update of this firmware build.
+stale_dsm_version_label() {
+    local path=$1 label= newline=$'\n' old_update
+    local label_prefix="PRETTY_NAME=\"DSM $product-$build Update "
+    local update_suffix='^([0-9]{1,9})"$'
+
+    [[ -f $path && ! -L $path ]] || return 1
+    IFS= read -r label < "$path" || newline=
+    [[ $label == "$label_prefix"* && ${label#"$label_prefix"} =~ $update_suffix ]] || return 1
+    old_update=${BASH_REMATCH[1]}
+    [[ $update =~ ^[0-9]{1,9}$ ]] && (( 10#$old_update < 10#$update )) || return 1
+
+    # Confirm the exact bytes, including any newline, before claiming ownership.
+    cmp -s -- "$path" <(printf '%s%s' "$label" "$newline")
+}
 originals[1]=$(fingerprint /etc/os-release)
 if [[ ! -e /etc/os-release && ! -L /etc/os-release ]]; then
     changes[1]=1; reasons[1]='restore missing OS metadata'; say 'REPAIR  Create standard DSM OS metadata in /etc/os-release.'
@@ -371,6 +386,8 @@ elif [[ -f /etc/os-release ]] && grep -Fq '# dsm-homebrew-repair: os-release v1'
     else changes[1]=1; reasons[1]='refresh managed OS metadata'; say 'REPAIR  Refresh managed DSM OS metadata after a firmware update.'; fi
 elif [[ -f /etc/os-release && ! -L /etc/os-release ]] && grep -Eq '^#!/bin/bash$' /etc/os-release && grep -Fq 'source /etc.defaults/VERSION' /etc/os-release && grep -Fq 'PRETTY_NAME=' /etc/os-release && [[ $(wc -l < /etc/os-release) -le 4 ]]; then
     changes[1]=1; reasons[1]='replace legacy executable OS metadata'; say 'REPAIR  Replace the legacy executable os-release with standard data-only metadata.'
+elif stale_dsm_version_label /etc/os-release; then
+    changes[1]=1; reasons[1]='refresh a stale one-line DSM version label'; say 'REPAIR  Replace the one-line DSM version label with standard DSM metadata.'
 elif [[ -f /etc/os-release ]] && grep -Eq '^ID=' /etc/os-release && grep -Eq '^PRETTY_NAME=' /etc/os-release && ! head -n 1 /etc/os-release | grep -q '^#!'; then
     say 'PASS  Existing data-only OS metadata is present; preserved.'
 else
