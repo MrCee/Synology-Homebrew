@@ -614,6 +614,36 @@ func_initialize_env_vars() {
     export DARWIN HOMEBREW_PATH USERNAME USERGROUP ROOTGROUP
 }
 
+# Reuse a working Git, including the DSM package's /usr/local/bin link.
+func_ensure_dsm_git() {
+    local bootstrap
+    # Keep the reviewed Synology-Git version tied to this installer revision.
+    local bootstrap_url="https://raw.githubusercontent.com/MrCee/Synology-Git/22551dc04d5f48ca8f7ac6318d279d6be9af0d85/install-synology-git.sh"
+
+    if [[ ":$PATH:" != *:/usr/local/bin:* ]]; then
+        export PATH="$PATH:/usr/local/bin"
+    fi
+    if git --version >/dev/null 2>&1; then
+        echo "✅ Git is already installed."
+        return 0
+    fi
+
+    echo "Git is missing. Running the Synology-Git bootstrap..."
+    if ! bootstrap=$(curl -fsSL --connect-timeout 15 --max-time 90 "$bootstrap_url"); then
+        echo "❌ Could not download the Synology-Git bootstrap." >&2
+        return 1
+    fi
+    if ! /bin/bash <<< "$bootstrap"; then
+        echo "❌ The Synology-Git bootstrap failed. See https://github.com/MrCee/Synology-Git for setup instructions." >&2
+        return 1
+    fi
+    if ! git --version >/dev/null 2>&1; then
+        echo "❌ Git is unavailable after bootstrapping. Check git --version before retrying the installer." >&2
+        return 1
+    fi
+    echo "✅ Git has been installed."
+}
+
 # -----------------------------------------------
 # Function: get_minimal_baseline
 # Description: Returns the minimal baseline packages for the current OS
