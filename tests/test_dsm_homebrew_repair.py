@@ -129,13 +129,49 @@ class RepairTests(unittest.TestCase):
         backup, = self.backups()
         self.assertEqual((backup / '1.before').read_bytes(), original)
 
+    def test_matching_one_line_dsm_label_needs_no_change(self):
+        self.version.write_text('productversion="7.5.0"\nbuildnumber="91500"\nsmallfixnumber="4"\n')
+        label = b'PRETTY_NAME="DSM 7.5.0-91500 Update 4"\n'
+        self.osrelease.write_bytes(label)
+        self.ldd.write_text('#!/bin/bash\necho "ldd (GNU libc) 2.36"\n')
+        self.ldd.chmod(0o755)
+
+        result = self.run_mode('--apply')
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('matches the installed firmware; preserved', result.stdout)
+        self.assertIn('No repair needed', result.stdout)
+        self.assertEqual(self.osrelease.read_bytes(), label)
+        self.assertFalse(self.backups())
+
+    def test_mismatched_one_line_dsm_labels_use_the_installed_firmware(self):
+        self.version.write_text('productversion="7.5.0"\nbuildnumber="91500"\nsmallfixnumber="4"\n')
+        labels = (
+            'PRETTY_NAME="DSM 7.5.0-91500 Update 5"\n',  # Update number differs.
+            'PRETTY_NAME="DSM 7.5.0-91499 Update 4"\n',  # Build differs.
+            'PRETTY_NAME="DSM 7.4.1-90080 Update 2"\n',  # Firmware version differs.
+        )
+        for label in labels:
+            with self.subTest(label=label):
+                self.osrelease.write_text(label)
+
+                result = self.run_mode('--check')
+
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn('Replace the one-line DSM version label', result.stdout)
+                self.assertEqual(self.osrelease.read_text(), label)
+                self.assertFalse(self.backups())
+
+        self.apply()
+
+        self.assertIn('PRETTY_NAME="Synology DSM 7.5.0-91500 Update 4"\n', self.osrelease.read_text())
+        backup, = self.backups()
+        self.assertEqual((backup / '1.before').read_text(), labels[-1])
+
     def test_other_one_line_labels_and_extra_fields_remain_conflicts(self):
         labels = (
             'PRETTY_NAME="Custom DSM"\n',
-            'PRETTY_NAME="DSM 7.4.0-90080 Update 1"\n',
-            'PRETTY_NAME="DSM 7.4.1-90081 Update 1"\n',
-            'PRETTY_NAME="DSM 7.4.1-90080 Update 2"\n',
-            'PRETTY_NAME="DSM 7.4.1-90080 Update 3"\n',
+            'PRETTY_NAME="DSM 7.4.1-90080 Update unknown"\n',
             'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\0\n',
             'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\n\n',
             'PRETTY_NAME="DSM 7.4.1-90080 Update 1"\nCUSTOM=keep\n',
